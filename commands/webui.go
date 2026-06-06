@@ -178,7 +178,9 @@ func setupRoutes(env *execenv.Env, opts webUIOptions) (*mux.Router, func() error
 	router.Path("/graphql").Handler(graphql.NewHandler(mrc, errOut))
 	router.Path("/gitfile/{repo}/{rest:.+}").Handler(httpapi.NewGitFileHandler(mrc))
 	router.Path("/upload/{repo}").Methods("POST").Handler(httpapi.NewGitUploadFileHandler(mrc))
-	router.Path("/sync").Handler(httpapi.NewSyncHandler(mrc, repoPath))
+	syncHandler := httpapi.NewSyncHandler(mrc, repoPath)
+	router.Path("/sync").Handler(syncHandler)
+	syncHandler.StartAutoSync(env.Ctx, 15*time.Minute)
 	router.Path("/checks/{repo:.+}/{sha:[0-9a-f]{40,64}}").Handler(httpapi.NewChecksHandler(mrc))
 	// PR inspection: {action} is "commits" or "diff"; base/head are query params
 	// (they can contain slashes — e.g. refs/heads/feature/foo — so they don't

@@ -220,18 +220,19 @@ func (h *SyncHandler) startBackfill(w http.ResponseWriter, repoName string, days
 	h.writeStatus(w)
 }
 
-func (h *SyncHandler) startBulk(w http.ResponseWriter) {
+// tryStartBulk attempts to kick off a bulk sync, returning false if one is
+// already running. Callers that need a cancellable run (e.g. the auto-sync
+// loop) should pass a derived context; HTTP callers pass context.Background()
+// so the bulk run outlives any individual request.
+func (h *SyncHandler) tryStartBulk(ctx context.Context) bool {
 	repos := h.mrc.AllRepos()
-
 	h.mu.Lock()
 	if h.bulk.Running {
 		h.mu.Unlock()
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "bulk sync already running"})
-		return
+		return false
 	}
 	initial, catchup, noBridge := classifySyncs(repos)
-	ctx, cancel := context.WithCancel(context.Background())
+	syncCtx, cancel := context.WithCancel(ctx)
 	h.bulkCancel = cancel
 	h.bulk = SyncStatus{
 		Running:       true,
@@ -244,9 +245,41 @@ func (h *SyncHandler) startBulk(w http.ResponseWriter) {
 		NoBridgeRepos: noBridge,
 	}
 	h.mu.Unlock()
+	go h.run(syncCtx, repos)
+	return true
+}
 
-	go h.run(ctx, repos)
+// StartAutoSync starts a background goroutine that triggers a bulk catchup
+// sync every interval. A 30-second initial delay lets startup I/O settle.
+// If a sync is already running when the ticker fires, that tick is skipped.
+// The goroutine exits when ctx is cancelled (i.e. when the server shuts down).
+func (h *SyncHandler) StartAutoSync(ctx context.Context, interval time.Duration) {
+	go func() {
+		select {
+		case <-time.After(30 * time.Second):
+		case <-ctx.Done():
+			return
+		}
+		h.tryStartBulk(ctx)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				h.tryStartBulk(ctx)
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+}
 
+func (h *SyncHandler) startBulk(w http.ResponseWriter) {
+	if !h.tryStartBulk(context.Background()) {
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "bulk sync already running"})
+		return
+	}
 	w.WriteHeader(http.StatusAccepted)
 	h.writeStatus(w)
 }
