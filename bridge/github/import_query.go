@@ -154,7 +154,7 @@ type releaseNode struct {
 	CreatedAt    githubv4.DateTime
 	PublishedAt  *githubv4.DateTime
 	UpdatedAt    githubv4.DateTime
-	Author       *actor
+	Author       *releaseAuthor
 	TagCommit    *struct {
 		Oid githubv4.GitObjectID
 	}
@@ -382,6 +382,31 @@ type issueComment struct {
 type userActor struct {
 	Name  *githubv4.String
 	Email githubv4.String
+}
+
+// releaseAuthor matches GitHub's Release.author field which is typed as User
+// (not the Actor interface), so inline fragments like "... on Organization"
+// are forbidden there and would cause a GraphQL validation error.
+type releaseAuthor struct {
+	Login     githubv4.String
+	AvatarUrl githubv4.String
+	Name      *githubv4.String
+	Email     githubv4.String
+}
+
+// toActor converts a releaseAuthor to an actor so it can be passed to
+// ensurePerson without duplicating the identity-resolution logic.
+func (r *releaseAuthor) toActor() *actor {
+	if r == nil {
+		return nil
+	}
+	a := &actor{
+		Login:     r.Login,
+		AvatarUrl: r.AvatarUrl,
+	}
+	a.User.Name = r.Name
+	a.User.Email = r.Email
+	return a
 }
 
 type actor struct {
