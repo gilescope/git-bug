@@ -187,6 +187,28 @@ const useStyles = makeStyles((theme) => ({
     fontSize: '0.78rem',
     marginLeft: theme.spacing(0.5),
   },
+  resolveBlock: {
+    flexShrink: 0,
+    padding: theme.spacing(0.75, 1.5),
+    borderBottom: `1px solid ${theme.palette.divider}`,
+    background: theme.palette.background.default,
+    fontSize: '0.72rem',
+    color: theme.palette.text.secondary,
+  },
+  resolveCmd: {
+    display: 'block',
+    marginTop: theme.spacing(0.5),
+    padding: theme.spacing(0.5, 1),
+    background: '#030806',
+    border: `1px solid rgba(109,255,140,0.2)`,
+    color: '#6dff8c',
+    fontFamily: "'JetBrains Mono', Consolas, monospace",
+    fontSize: '0.7rem',
+    cursor: 'text',
+    userSelect: 'all' as const,
+    overflowX: 'auto',
+    whiteSpace: 'pre',
+  },
 }));
 
 /** parseScope pulls repo:, org:, and is:archived tokens out of the raw query.
@@ -275,6 +297,7 @@ export default function SearchPage() {
   const [approveMsg, setApproveMsg] = useState('');
   const [updateState, setUpdateState] = useState<'idle'|'pending'|'done'|'conflict'|'error'>('idle');
   const [updateMsg, setUpdateMsg] = useState('');
+  const [resolveCmd, setResolveCmd] = useState('');
 
   const approve = useCallback(async () => {
     if (!selected?.originUrl) return;
@@ -319,6 +342,19 @@ export default function SearchPage() {
       setUpdateState('error');
       setUpdateMsg(e instanceof Error ? e.message : String(e));
     }
+  }, [selected]);
+
+  const fetchResolveCmd = useCallback(async () => {
+    if (!selected?.originUrl) return;
+    try {
+      const res = await fetch('/review/resolve-hint', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: selected.originUrl }),
+      });
+      const json = await res.json();
+      setResolveCmd(json.command ?? '');
+    } catch { /* ignore */ }
   }, [selected]);
 
   const scope = useMemo(() => parseScope(raw), [raw]);
@@ -398,7 +434,7 @@ export default function SearchPage() {
                       e.preventDefault();
                       setSelected({ repo: repo.name!, id: bug.id, url: bugUrl, kind: bug.kind, originUrl: bug.originUrl ?? '' });
                       setApproveState('idle'); setApproveMsg('');
-                      setUpdateState('idle'); setUpdateMsg('');
+                      setUpdateState('idle'); setUpdateMsg(''); setResolveCmd('');
                     }}
                   >
                     <span className={classes.kindBadge}>{bug.kind}</span>
@@ -446,6 +482,18 @@ export default function SearchPage() {
                       {updateMsg}
                     </span>
                   )}
+                  {updateState === 'conflict' && !resolveCmd && (
+                    <button className={classes.approveBtn} onClick={fetchResolveCmd}
+                      style={{ borderColor: '#ffb04a', color: '#ffb04a' }}>
+                      Resolve with Claude ▸
+                    </button>
+                  )}
+                </div>
+              )}
+              {resolveCmd && (
+                <div className={classes.resolveBlock}>
+                  Run in terminal — review the diff, then push:
+                  <code className={classes.resolveCmd}>{resolveCmd}</code>
                 </div>
               )}
               <iframe

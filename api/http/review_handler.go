@@ -7,17 +7,28 @@ import (
 	"strings"
 )
 
-// ReviewHandler exposes two endpoints for PR actions via the local `gh` CLI.
+// ReviewHandler exposes PR action endpoints via the local `gh` CLI.
 //
-//	POST /review         — submit a review (approve / request_changes / comment)
+//	POST /review             — submit a review (approve / request_changes / comment)
 //	  body: {"url":"<github-pr-url>","state":"approve","body":"<optional>"}
 //
-//	POST /review/update  — merge the base branch into a PR (gh pr update-branch)
+//	POST /review/update      — merge the base branch into a PR (gh pr update-branch)
 //	  body: {"url":"<github-pr-url>","rebase":false}
 //	  Returns 409 when GitHub reports merge conflicts (must be resolved locally).
-type ReviewHandler struct{}
+//
+//	POST /review/resolve-hint — returns a local repo path + ready-to-paste command
+//	  body: {"url":"<github-pr-url>"}
+//	  for resolving conflicts interactively with `claude /merge-conflict`.
+type ReviewHandler struct {
+	// repoPath maps registered repo name (e.g. "midnightntwrk/example-battleship")
+	// to its local filesystem path. Used to find where a GitHub PR lives locally
+	// so we can construct a `claude /merge-conflict` command.
+	repoPath map[string]string
+}
 
-func NewReviewHandler() *ReviewHandler { return &ReviewHandler{} }
+func NewReviewHandler(repoPath map[string]string) *ReviewHandler {
+	return &ReviewHandler{repoPath: repoPath}
+}
 
 func (h *ReviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -28,6 +39,8 @@ func (h *ReviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/review/update":
 		h.serveUpdate(w, r)
+	case "/review/resolve-hint":
+		h.serveResolveHint(w, r)
 	default:
 		h.serveReview(w, r)
 	}
@@ -126,4 +139,57 @@ func (h *ReviewHandler) runGH(w http.ResponseWriter, r *http.Request, args []str
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"ok": okMsg})
+}
+
+// serveResolveHint returns the local filesystem path for the PR's repo and
+// a ready-to-paste shell command to resolve conflicts interactively with
+// `claude /merge-conflict`. The user runs it in their terminal, reviews the
+// AI-produced diff, then pushes manually.
+func (h *ReviewHandler) serveResolveHint(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if !validateGithubPRURL(req.URL) {
+		http.Error(w, "url must be a github.com pull-request URL", http.StatusBadRequest)
+		return
+	}
+
+	// Extract owner/repo slug from the URL: https://github.com/<owner>/<repo>/pull/<n>
+	trimmed := strings.TrimPrefix(req.URL, "https://github.com/")
+	parts := strings.SplitN(trimmed, "/", 3)
+	if len(parts) < 2 {
+		http.Error(w, "could not parse owner/repo from URL", http.StatusBadRequest)
+		return
+	}
+	slug := parts[0] + "/" + parts[1]
+
+	localPath, ok := h.repoPath[slug]
+	if !ok {
+		// Not in our known set — return the URL so the user can still
+		// clone it themselves.
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"command": "gh pr checkout " + req.URL + " && git merge origin/$(gh pr view " + req.URL + " --json baseRefName -q .baseRefName) && claude /merge-conflict",
+		})
+		return
+	}
+
+	// Use gh to get the base branch name so the merge command is precise.
+	baseOut, err := exec.CommandContext(r.Context(), "gh", "pr", "view", req.URL, "--json", "baseRefName", "-q", ".baseRefName").Output()
+	base := strings.TrimSpace(string(baseOut))
+	if err != nil || base == "" {
+		base = "main"
+	}
+
+	cmd := "cd " + localPath + " && gh pr checkout " + req.URL + " && git merge origin/" + base + " && claude /merge-conflict"
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"localPath": localPath,
+		"base":      base,
+		"command":   cmd,
+	})
 }
