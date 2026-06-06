@@ -1,5 +1,5 @@
 import makeStyles from '@mui/styles/makeStyles';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useCallback } from 'react';
 import { useLocation, Link } from 'react-router';
 
 import { useSearchAllQuery } from './SearchQuery.generated';
@@ -162,6 +162,31 @@ const useStyles = makeStyles((theme) => ({
     letterSpacing: '0.1em',
     textTransform: 'uppercase',
   },
+  prToolbar: {
+    flexShrink: 0,
+    display: 'flex',
+    alignItems: 'center',
+    gap: theme.spacing(1),
+    padding: theme.spacing(0.5, 1.5),
+    borderBottom: `1px solid ${theme.palette.divider}`,
+    background: theme.palette.background.paper,
+  },
+  approveBtn: {
+    padding: '3px 10px',
+    borderRadius: 4,
+    fontSize: '0.78rem',
+    fontFamily: 'inherit',
+    cursor: 'pointer',
+    border: `1px solid ${theme.palette.success.main}`,
+    color: theme.palette.success.main,
+    background: 'transparent',
+    '&:hover': { background: 'rgba(109,255,140,0.12)' },
+    '&:disabled': { opacity: 0.45, cursor: 'default' },
+  },
+  approveMsg: {
+    fontSize: '0.78rem',
+    marginLeft: theme.spacing(0.5),
+  },
 }));
 
 /** parseScope pulls repo:, org:, and is:archived tokens out of the raw query.
@@ -237,6 +262,8 @@ interface SelectedBug {
   repo: string;
   id: string;
   url: string;
+  kind: string;
+  originUrl: string;
 }
 
 export default function SearchPage() {
@@ -244,6 +271,55 @@ export default function SearchPage() {
   const location = useLocation();
   const raw = new URLSearchParams(location.search).get('q') ?? '';
   const [selected, setSelected] = useState<SelectedBug | null>(null);
+  const [approveState, setApproveState] = useState<'idle'|'pending'|'done'|'error'>('idle');
+  const [approveMsg, setApproveMsg] = useState('');
+  const [updateState, setUpdateState] = useState<'idle'|'pending'|'done'|'conflict'|'error'>('idle');
+  const [updateMsg, setUpdateMsg] = useState('');
+
+  const approve = useCallback(async () => {
+    if (!selected?.originUrl) return;
+    setApproveState('pending');
+    try {
+      const res = await fetch('/review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: selected.originUrl, state: 'approve' }),
+      });
+      const json = await res.json();
+      if (!res.ok) { setApproveState('error'); setApproveMsg(json.error ?? 'failed'); }
+      else { setApproveState('done'); setApproveMsg(''); }
+    } catch (e: unknown) {
+      setApproveState('error');
+      setApproveMsg(e instanceof Error ? e.message : String(e));
+    }
+  }, [selected]);
+
+  const updateBranch = useCallback(async () => {
+    if (!selected?.originUrl) return;
+    setUpdateState('pending');
+    setUpdateMsg('');
+    try {
+      const res = await fetch('/review/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: selected.originUrl }),
+      });
+      const json = await res.json();
+      if (res.status === 409) {
+        setUpdateState('conflict');
+        setUpdateMsg('Merge conflicts — resolve locally');
+      } else if (!res.ok) {
+        setUpdateState('error');
+        setUpdateMsg(json.error ?? 'failed');
+      } else {
+        setUpdateState('done');
+        setUpdateMsg('');
+      }
+    } catch (e: unknown) {
+      setUpdateState('error');
+      setUpdateMsg(e instanceof Error ? e.message : String(e));
+    }
+  }, [selected]);
 
   const scope = useMemo(() => parseScope(raw), [raw]);
 
@@ -320,7 +396,9 @@ export default function SearchPage() {
                     className={`${classes.row}${isSelected ? ` ${classes.rowSelected}` : ''}`}
                     onClick={(e) => {
                       e.preventDefault();
-                      setSelected({ repo: repo.name!, id: bug.id, url: bugUrl });
+                      setSelected({ repo: repo.name!, id: bug.id, url: bugUrl, kind: bug.kind, originUrl: bug.originUrl ?? '' });
+                      setApproveState('idle'); setApproveMsg('');
+                      setUpdateState('idle'); setUpdateMsg('');
                     }}
                   >
                     <span className={classes.kindBadge}>{bug.kind}</span>
@@ -339,12 +417,44 @@ export default function SearchPage() {
       <div className={classes.rightWrap}>
         <div className={classes.rightPanel}>
           {selected ? (
-            <iframe
-              key={selected.url}
-              src={selected.url}
-              className={classes.iframe}
-              title="bug detail"
-            />
+            <>
+              {selected.kind === 'PR' && selected.originUrl && (
+                <div className={classes.prToolbar}>
+                  <button
+                    className={classes.approveBtn}
+                    onClick={approve}
+                    disabled={approveState === 'pending' || approveState === 'done'}
+                  >
+                    {approveState === 'pending' ? '…' : approveState === 'done' ? '✓ Approved' : '✓ Approve'}
+                  </button>
+                  {approveMsg && (
+                    <span className={classes.approveMsg} style={{ color: '#ff3d3d' }}>
+                      {approveMsg}
+                    </span>
+                  )}
+                  <button
+                    className={classes.approveBtn}
+                    onClick={updateBranch}
+                    disabled={updateState === 'pending' || updateState === 'done'}
+                    style={{ borderColor: updateState === 'conflict' || updateState === 'error' ? '#ff3d3d' : undefined,
+                             color: updateState === 'conflict' || updateState === 'error' ? '#ff3d3d' : undefined }}
+                  >
+                    {updateState === 'pending' ? '…' : updateState === 'done' ? '✓ Updated' : '⇡ Update branch'}
+                  </button>
+                  {updateMsg && (
+                    <span className={classes.approveMsg} style={{ color: '#ff3d3d' }}>
+                      {updateMsg}
+                    </span>
+                  )}
+                </div>
+              )}
+              <iframe
+                key={selected.url}
+                src={selected.url}
+                className={classes.iframe}
+                title="bug detail"
+              />
+            </>
           ) : (
             <div className={classes.noSelection}>
               ▸ select an item
