@@ -35,35 +35,17 @@ const useStyles = makeStyles((theme) => ({
     color: theme.palette.primary.contrastText,
     textTransform: 'none',
     marginLeft: theme.spacing(1),
-    minWidth: 120,
-    '&:hover': {
-      backgroundColor: alpha(theme.palette.common.white, 0.1),
-    },
-    // MUI's default disabled color is too faint against a dark AppBar in
-    // light mode ("Sync this" becomes unreadable). Keep enough alpha to
-    // stay legible while still signalling the disabled state.
-    '&.Mui-disabled': {
-      color: alpha(theme.palette.primary.contrastText, 0.55),
-    },
+    minWidth: 110,
+    '&:hover': { backgroundColor: alpha(theme.palette.common.white, 0.1) },
+    '&.Mui-disabled': { color: alpha(theme.palette.primary.contrastText, 0.55) },
   },
   thisButton: {
-    minWidth: 110,
-    // A faint outline keeps "Sync this" delineated from the adjacent Sync
-    // button and gives the button edge contrast with the AppBar in both
-    // light and dark modes.
     border: `1px solid ${alpha(theme.palette.primary.contrastText, 0.4)}`,
-    '&.Mui-disabled': {
-      borderColor: alpha(theme.palette.primary.contrastText, 0.25),
-    },
+    '&.Mui-disabled': { borderColor: alpha(theme.palette.primary.contrastText, 0.25) },
   },
   errorButton: {
-    // Tint the button when the last sync failed so the user notices the
-    // error indicator without having to hover for the tooltip. Keep the
-    // text white for contrast against the warning-colour background.
     backgroundColor: alpha(theme.palette.warning.main, 0.55),
-    '&:hover': {
-      backgroundColor: alpha(theme.palette.warning.main, 0.75),
-    },
+    '&:hover': { backgroundColor: alpha(theme.palette.warning.main, 0.75) },
   },
 }));
 
@@ -80,17 +62,12 @@ function repoNameFromPath(pathname: string): string | null {
   }
 }
 
-/** SyncButton fires POST /sync to start a run and then polls GET /sync
- *  every second. The polling loop runs for the whole life of the component
- *  — simpler than gating on running state, which had timing issues across
- *  re-renders. Apollo cache is reset once per completed run so freshly
- *  imported bugs appear without a hard refresh.
+/** SyncButton polls GET /sync every second and resets the Apollo cache when
+ *  a run completes (so auto-synced data appears without a hard refresh).
  *
- *  Two buttons: "Sync" syncs every registered repo; "Sync this" (shown only
- *  on /r/<repo>/* pages) syncs just the repo currently being viewed. Both
- *  share the same polling state. While a run is in flight "Sync this" stays
- *  visible but disabled — the backend 409s a second run anyway, and hiding
- *  the button on long-running syncs made it feel like the feature vanished. */
+ *  Only "Sync this" is exposed — bulk sync runs automatically every 15 min.
+ *  "Sync this" is shown only on /r/<repo>/* pages and lets the user force
+ *  an immediate catchup for the repo they're looking at. */
 export default function SyncButton() {
   const classes = useStyles();
   const apollo = useApolloClient();
@@ -119,53 +96,22 @@ export default function SyncButton() {
     return () => clearInterval(id);
   }, [fetchStatus]);
 
-  const kick = async (repo?: string) => {
-    const url = repo ? `/sync?repo=${encodeURIComponent(repo)}` : '/sync';
-    const r = await fetch(url, { method: 'POST' });
-    if (r.status === 409) return; // already running — polling will catch it
+  const kickRepo = async (repo: string) => {
+    const r = await fetch(`/sync?repo=${encodeURIComponent(repo)}`, { method: 'POST' });
+    if (r.status === 409) return;
     if (!r.ok) return;
     const s = (await r.json()) as SyncStatus;
     setStatus(s);
     wasRunning.current = s.running;
   };
 
-  const running = status?.running ?? false;
-  const bulkRunning = status?.bulkRunning ?? false;
-  const label = bulkRunning
-    ? `${status?.done ?? 0} / ${status?.total ?? 0}`
-    : 'Sync';
-  const errors = status?.errors ?? {};
-  const errorCount = Object.keys(errors).length;
-  const active = status?.active ?? [];
-  // "Sync this" should only be disabled when *this specific repo* is
-  // actively syncing — a bulk run of other repos must not block it.
   const repoName = repoNameFromPath(location.pathname);
-  const thisRepoActive = !!(repoName && active.includes(repoName));
-  // Surface the most recent error for the repo we're looking at, falling
-  // back to the first error overall so rate-limit and auth failures don't
-  // hide behind a bland "1 error" count.
-  const repoError = repoName ? errors[repoName] : undefined;
-  const firstError = errorCount > 0 ? Object.values(errors)[0] : undefined;
-  const highlightError = repoError ?? firstError;
-  const initial = status?.initialSyncs ?? 0;
-  const catchup = status?.catchupSyncs ?? 0;
-  const noBridge = status?.noBridgeRepos ?? 0;
-  const breakdownParts = [
-    initial > 0 ? `${initial} initial` : '',
-    catchup > 0 ? `${catchup} catchup` : '',
-    noBridge > 0 ? `${noBridge} skipped` : '',
-  ].filter(Boolean);
-  const breakdown =
-    breakdownParts.length > 0 ? ` · ${breakdownParts.join(', ')}` : '';
-  const runningLine = running
-    ? `Syncing: ${active.join(', ') || '…'}${
-        bulkRunning ? ` — ${status?.done ?? 0} of ${status?.total ?? 0} done` : ''
-      }${breakdown}`
-    : status?.finishedAt && new Date(status.finishedAt).getTime() > 0
-    ? `Last sync: ${new Date(status.finishedAt).toLocaleTimeString()} · ${
-        status.importedBugs
-      } bugs, ${status.importedIdentities} identities${breakdown}`
-    : 'Re-sync all registered repositories from their bridges';
+  if (!repoName) return null;
+
+  const active = status?.active ?? [];
+  const errors = status?.errors ?? {};
+  const thisRepoActive = active.includes(repoName);
+  const repoError = errors[repoName];
   const rl = status?.rateLimit;
   const budgetLine = rl
     ? `\nGitHub quota: ${rl.remaining}/${rl.limit}${
@@ -174,71 +120,34 @@ export default function SyncButton() {
           : ''
       }`
     : '';
-  const tooltip =
-    (highlightError ? `${runningLine}\n⚠ ${highlightError}` : runningLine) +
-    budgetLine;
+  const tooltipBase = thisRepoActive
+    ? `${repoName} is syncing…`
+    : repoError
+    ? `⚠ ${repoError}\n\nClick to retry`
+    : status?.finishedAt && new Date(status.finishedAt).getTime() > 0
+    ? `Last sync: ${new Date(status.finishedAt).toLocaleTimeString()}`
+    : `Re-sync ${repoName} from its bridge`;
 
   return (
-    <>
-      {repoName && (
-        <Tooltip
-          title={
-            thisRepoActive
-              ? `${repoName} is already being synced — wait for it to finish`
-              : repoError
-              ? `⚠ ${repoError}\n\nClick to retry`
-              : `Re-sync only ${repoName} from its bridge`
+    <Tooltip title={tooltipBase + budgetLine}>
+      <span>
+        <Button
+          className={`${classes.button} ${classes.thisButton} ${
+            repoError ? classes.errorButton : ''
+          }`}
+          onClick={() => kickRepo(repoName)}
+          disabled={thisRepoActive}
+          startIcon={
+            thisRepoActive ? (
+              <CircularProgress size={16} thickness={5} sx={{ color: 'inherit' }} />
+            ) : (
+              <SyncIcon />
+            )
           }
         >
-          <span>
-            <Button
-              className={`${classes.button} ${classes.thisButton} ${
-                repoError ? classes.errorButton : ''
-              }`}
-              onClick={() => kick(repoName)}
-              disabled={thisRepoActive}
-              startIcon={
-                thisRepoActive ? (
-                  <CircularProgress
-                    size={16}
-                    thickness={5}
-                    sx={{ color: 'inherit' }}
-                  />
-                ) : (
-                  <SyncIcon />
-                )
-              }
-            >
-              Sync this
-            </Button>
-          </span>
-        </Tooltip>
-      )}
-      <Tooltip title={tooltip}>
-        <span>
-          <Button
-            className={`${classes.button} ${
-              errorCount > 0 && !bulkRunning ? classes.errorButton : ''
-            }`}
-            onClick={() => kick()}
-            disabled={bulkRunning}
-            startIcon={
-              bulkRunning ? (
-                <CircularProgress
-                  size={16}
-                  thickness={5}
-                  sx={{ color: 'inherit' }}
-                />
-              ) : (
-                <SyncIcon />
-              )
-            }
-          >
-            {label}
-            {errorCount > 0 && !bulkRunning ? ` · ${errorCount}⚠` : ''}
-          </Button>
-        </span>
-      </Tooltip>
-    </>
+          Sync this
+        </Button>
+      </span>
+    </Tooltip>
   );
 }
