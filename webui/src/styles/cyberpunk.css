@@ -15,7 +15,8 @@ body {
   font-family: local('JuliaMono'), 'JuliaMono', 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
 }
 
-/* Scan-line overlay — fixed, pointer-events:none so it never blocks clicks */
+/* Scan-line overlay — fixed, pointer-events:none so it never blocks clicks.
+   No blend-mode: multiply avoids moire on 3D-transformed panels. */
 body::after {
   content: '';
   position: fixed;
@@ -25,12 +26,11 @@ body::after {
   background: repeating-linear-gradient(
     to bottom,
     rgba(0, 0, 0, 0) 0px,
-    rgba(0, 0, 0, 0) 2px,
-    rgba(0, 0, 0, 0.28) 3px,
-    rgba(0, 0, 0, 0.28) 4px
+    rgba(0, 0, 0, 0) 4px,
+    rgba(0, 0, 0, 0.12) 5px,
+    rgba(0, 0, 0, 0.12) 6px
   );
-  background-size: 100% 4px;
-  mix-blend-mode: multiply;
+  background-size: 100% 6px;
 }
 
 /* Vignette */

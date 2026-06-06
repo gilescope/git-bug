@@ -7,17 +7,31 @@ import { useSearchAllQuery } from './SearchQuery.generated';
 const useStyles = makeStyles((theme) => ({
   root: {
     display: 'flex',
-    height: 'calc(100vh - 64px)',
+    height: 'calc(100vh - 62px)',
+    marginTop: -2,
     overflow: 'hidden',
   },
   // ── left panel ────────────────────────────────────────────────────────────
-  left: {
-    width: 380,
+  leftWrap: {
+    width: 420,
     minWidth: 280,
+    flexShrink: 0,
+    overflow: 'visible',
+    display: 'flex',
+    alignItems: 'stretch',
+    paddingLeft: 22,
+  },
+  left: {
+    flex: 1,
     display: 'flex',
     flexDirection: 'column',
+    // left edge recedes, right edge (join) stays — opens like a book away-left
+    transformOrigin: 'right center',
+    transform: 'perspective(1100px) rotateY(22deg)',
     borderRight: `1px solid ${theme.palette.divider}`,
     overflow: 'hidden',
+    background: theme.palette.background.paper,
+    boxShadow: '-8px 0 48px rgba(0,0,0,0.5)',
   },
   leftHeader: {
     padding: theme.spacing(2, 2, 1),
@@ -111,24 +125,22 @@ const useStyles = makeStyles((theme) => ({
     overflow: 'hidden',
     display: 'flex',
     alignItems: 'stretch',
-    // perspective anchored at right so the panel swings away to the right
-    perspective: '1400px',
-    perspectiveOrigin: 'right center',
     background: theme.palette.background.default,
   },
   rightPanel: {
-    flex: 1,
+    // oversized to compensate for perspective shrinkage at -180px Z:
+    // apparent scale = 1100/(1100+180) ≈ 0.859, so 1/0.859 ≈ 116.4%
+    width: '117%',
+    flexShrink: 0,
     transformOrigin: 'left center',
-    transform: 'rotateY(-8deg)',
-    transformStyle: 'preserve-3d',
+    transform: 'perspective(1100px) translateZ(-180px)',
     overflow: 'hidden',
     display: 'flex',
     flexDirection: 'column',
     border: `1px solid ${theme.palette.divider}`,
     borderLeft: 'none',
     background: theme.palette.background.paper,
-    // shadow to reinforce the depth recession
-    boxShadow: '4px 0 32px rgba(0,0,0,0.4)',
+    boxShadow: '8px 0 48px rgba(0,0,0,0.5)',
   },
   iframe: {
     flex: 1,
@@ -224,7 +236,8 @@ export default function SearchPage() {
 
   return (
     <div className={classes.root}>
-      {/* ── LEFT: results list ── */}
+      {/* ── LEFT: results list (tilted rightward) ── */}
+      <div className={classes.leftWrap}>
       <div className={classes.left}>
         <div className={classes.leftHeader}>
           <div className={classes.heading}>Search</div>
@@ -280,15 +293,13 @@ export default function SearchPage() {
                   >
                     <span className={classes.kindBadge}>{bug.kind}</span>
                     <span className={classes.rowTitle}>{bug.title}</span>
-                    <span className={classes.rowMeta}>
-                      {bug.humanId}
-                    </span>
                   </a>
                 );
               })}
             </section>
           ))}
         </div>
+      </div>
       </div>
 
       {/* ── RIGHT: 3D detail panel ── */}

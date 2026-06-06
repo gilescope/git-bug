@@ -5,8 +5,8 @@ const cyberpunkTheme = createTheme({
   palette: {
     mode: 'dark',
     background: {
-      default: 'transparent',
-      paper: 'rgba(3, 8, 6, 0.82)',
+      default: '#030806',
+      paper: '#0d1a12',
     },
     primary: {
       dark: '#030806',
@@ -57,8 +57,7 @@ const cyberpunkTheme = createTheme({
     MuiPaper: {
       styleOverrides: {
         root: {
-          background: 'rgba(3, 8, 6, 0.82)',
-          backdropFilter: 'blur(12px) saturate(1.2)',
+          background: '#0d1a12',
           border: '1px solid rgba(109, 255, 140, 0.18)',
           boxShadow: '0 0 12px rgba(109, 255, 140, 0.1), 0 12px 40px rgba(0,0,0,0.6)',
         },
