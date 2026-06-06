@@ -3,9 +3,17 @@ package http
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os/exec"
+	"regexp"
 	"strings"
 )
+
+// prPathRe matches exactly /owner/repo/pull/<number> with safe identifier chars.
+var prPathRe = regexp.MustCompile(`^/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)$`)
+
+// safeRefRe matches git branch/tag names that are safe to embed in a shell word.
+var safeRefRe = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 
 // ReviewHandler exposes PR action endpoints via the local `gh` CLI.
 //
@@ -46,8 +54,20 @@ func (h *ReviewHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func validateGithubPRURL(u string) bool {
-	return strings.HasPrefix(u, "https://github.com/") && strings.Contains(u, "/pull/")
+// parseGithubPRURL parses u, enforces https://github.com/<owner>/<repo>/pull/<n>,
+// and returns a canonical URL reconstructed from the parsed components (not the
+// raw input) so it is safe to embed in argv or shell strings. Returns "", false
+// on any mismatch.
+func parseGithubPRURL(raw string) (canonical string, ok bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host != "github.com" {
+		return "", false
+	}
+	if !prPathRe.MatchString(u.Path) {
+		return "", false
+	}
+	// Reconstruct from parsed components — never echo the raw input back.
+	return "https://github.com" + u.Path, true
 }
 
 func (h *ReviewHandler) serveReview(w http.ResponseWriter, r *http.Request) {
@@ -60,15 +80,16 @@ func (h *ReviewHandler) serveReview(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if !validateGithubPRURL(req.URL) {
-		http.Error(w, "url must be a github.com pull-request URL", http.StatusBadRequest)
+	canonical, ok := parseGithubPRURL(req.URL)
+	if !ok {
+		http.Error(w, "url must be https://github.com/<owner>/<repo>/pull/<n>", http.StatusBadRequest)
 		return
 	}
 	if req.State == "" {
 		req.State = "approve"
 	}
 
-	args := []string{"pr", "review", req.URL}
+	args := []string{"pr", "review", canonical}
 	switch req.State {
 	case "approve":
 		args = append(args, "--approve")
@@ -96,12 +117,13 @@ func (h *ReviewHandler) serveUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if !validateGithubPRURL(req.URL) {
-		http.Error(w, "url must be a github.com pull-request URL", http.StatusBadRequest)
+	canonical, ok := parseGithubPRURL(req.URL)
+	if !ok {
+		http.Error(w, "url must be https://github.com/<owner>/<repo>/pull/<n>", http.StatusBadRequest)
 		return
 	}
 
-	args := []string{"pr", "update-branch", req.URL}
+	args := []string{"pr", "update-branch", canonical}
 	if req.Rebase {
 		args = append(args, "--rebase")
 	}
@@ -153,39 +175,39 @@ func (h *ReviewHandler) serveResolveHint(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if !validateGithubPRURL(req.URL) {
-		http.Error(w, "url must be a github.com pull-request URL", http.StatusBadRequest)
-		return
-	}
-
-	// Extract owner/repo slug from the URL: https://github.com/<owner>/<repo>/pull/<n>
-	trimmed := strings.TrimPrefix(req.URL, "https://github.com/")
-	parts := strings.SplitN(trimmed, "/", 3)
-	if len(parts) < 2 {
-		http.Error(w, "could not parse owner/repo from URL", http.StatusBadRequest)
-		return
-	}
-	slug := parts[0] + "/" + parts[1]
-
-	localPath, ok := h.repoPath[slug]
+	canonical, ok := parseGithubPRURL(req.URL)
 	if !ok {
-		// Not in our known set — return the URL so the user can still
-		// clone it themselves.
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{
-			"command": "gh pr checkout " + req.URL + " && git merge origin/$(gh pr view " + req.URL + " --json baseRefName -q .baseRefName) && claude /merge-conflict",
-		})
+		http.Error(w, "url must be https://github.com/<owner>/<repo>/pull/<n>", http.StatusBadRequest)
 		return
 	}
+
+	// Extract owner/repo slug from the validated path.
+	// canonical is "https://github.com/<owner>/<repo>/pull/<n>" — path is "/<owner>/<repo>/pull/<n>".
+	m := prPathRe.FindStringSubmatch(strings.TrimPrefix(canonical, "https://github.com"))
+	if m == nil {
+		http.Error(w, "internal: path parse failed", http.StatusInternalServerError)
+		return
+	}
+	slug := m[1] + "/" + m[2]
 
 	// Use gh to get the base branch name so the merge command is precise.
-	baseOut, err := exec.CommandContext(r.Context(), "gh", "pr", "view", req.URL, "--json", "baseRefName", "-q", ".baseRefName").Output()
+	baseOut, _ := exec.CommandContext(r.Context(), "gh", "pr", "view", canonical, "--json", "baseRefName", "-q", ".baseRefName").Output()
 	base := strings.TrimSpace(string(baseOut))
-	if err != nil || base == "" {
+	if base == "" || !safeRefRe.MatchString(base) {
 		base = "main"
 	}
 
-	cmd := "cd " + localPath + " && gh pr checkout " + req.URL + " && git merge origin/" + base + " && claude /merge-conflict"
+	localPath, found := h.repoPath[slug]
+	var cmd string
+	if found {
+		// Shell-safe: localPath is from our own map (not request-derived);
+		// canonical and base are validated above.
+		cmd = "cd " + localPath + " && gh pr checkout " + canonical + " && git merge origin/" + base + " && claude /merge-conflict"
+	} else {
+		// Repo not mirrored locally; give a self-contained command.
+		cmd = "gh pr checkout " + canonical + " && git merge origin/" + base + " && claude /merge-conflict"
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{
 		"localPath": localPath,
