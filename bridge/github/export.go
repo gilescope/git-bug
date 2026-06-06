@@ -76,6 +76,19 @@ func (ge *githubExporter) Init(_ context.Context, repo *cache.RepoCache, conf co
 }
 
 func (ge *githubExporter) cacheAllClient(repo *cache.RepoCache) error {
+	// Try gh CLI first — covers the default login without any stored credential.
+	if tok, err := ghAuthToken(ge.conf[confKeyDefaultLogin]); err == nil {
+		client := buildClient(tok)
+		ge.defaultClient = client
+		ge.defaultToken = tok
+		// Resolve the default user so identityClient is populated for export ops.
+		if user, err := repo.Identities().ResolveIdentityImmutableMetadata(metaKeyGithubLogin, ge.conf[confKeyDefaultLogin]); err == nil {
+			ge.identityClient[user.Id()] = client
+		}
+	}
+
+	// Also load any additional stored credentials (other identities whose
+	// operations we may need to export under their own tokens).
 	creds, err := auth.List(repo, auth.WithTarget(target), auth.WithKind(auth.KindToken))
 	if err != nil {
 		return err
@@ -100,13 +113,12 @@ func (ge *githubExporter) cacheAllClient(repo *cache.RepoCache) error {
 			continue
 		}
 
-		client := buildClient(creds[0].(*auth.Token))
+		client := buildClient(cred.(*auth.Token))
 		ge.identityClient[user.Id()] = client
 
-		// assign the default client and token as well
 		if ge.defaultClient == nil && login == ge.conf[confKeyDefaultLogin] {
 			ge.defaultClient = client
-			ge.defaultToken = creds[0].(*auth.Token)
+			ge.defaultToken = cred.(*auth.Token)
 		}
 	}
 

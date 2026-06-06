@@ -33,6 +33,15 @@ type githubImporter struct {
 
 func (gi *githubImporter) Init(_ context.Context, repo *cache.RepoCache, conf core.Configuration) error {
 	gi.conf = conf
+
+	// Prefer the local gh CLI — it handles token refresh and rotation
+	// automatically so we never need to store a credential ourselves.
+	if tok, err := ghAuthToken(conf[confKeyDefaultLogin]); err == nil {
+		gi.client = buildClient(tok)
+		return nil
+	}
+
+	// Fall back to a credential stored in the git-bug keyring (legacy path).
 	creds, err := auth.List(repo,
 		auth.WithTarget(target),
 		auth.WithKind(auth.KindToken),
