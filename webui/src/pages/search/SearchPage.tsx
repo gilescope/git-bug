@@ -107,6 +107,11 @@ const useStyles = makeStyles((theme) => ({
     background: theme.palette.primary.main,
     flexShrink: 0,
   },
+  ccEmoji: {
+    flexShrink: 0,
+    fontSize: '0.8rem',
+    lineHeight: 1,
+  },
   rowTitle: {
     fontSize: '0.88rem',
     overflow: 'hidden',
@@ -202,6 +207,32 @@ function matchScope(
   return false;
 }
 
+const CC_EMOJI: Record<string, string> = {
+  feat: '✨', feature: '✨',
+  fix: '🐛', bugfix: '🐛',
+  perf: '🚀',
+  refactor: '♻️',
+  test: '✅', tests: '✅',
+  docs: '📝', doc: '📝',
+  style: '💅',
+  chore: '🔧',
+  ci: '🤖',
+  build: '🏗️',
+  revert: '⏪',
+  security: '🔒', sec: '🔒',
+  deps: '📦', dep: '📦',
+  release: '🎯',
+  wip: '🚧',
+};
+
+/** Returns { emoji, rest } — emoji is '' when no conventional-commit prefix found. */
+function parseCC(title: string): { emoji: string; rest: string } {
+  const m = title.match(/^(\w+)(?:\([^)]*\))?!?:\s*(.*)/s);
+  if (!m) return { emoji: '', rest: title };
+  const emoji = CC_EMOJI[m[1].toLowerCase()] ?? '';
+  return { emoji, rest: m[2] };
+}
+
 interface SelectedBug {
   repo: string;
   id: string;
@@ -281,6 +312,7 @@ export default function SearchPage() {
               {repo.allBugs.nodes.map((bug) => {
                 const bugUrl = `/r/${encodeURIComponent(repo.name!)}/bug/${bug.id}`;
                 const isSelected = selected?.id === bug.id && selected?.repo === repo.name;
+                const { emoji, rest } = parseCC(bug.title);
                 return (
                   <a
                     key={bug.id}
@@ -292,7 +324,8 @@ export default function SearchPage() {
                     }}
                   >
                     <span className={classes.kindBadge}>{bug.kind}</span>
-                    <span className={classes.rowTitle}>{bug.title}</span>
+                    {emoji && <span className={classes.ccEmoji}>{emoji}</span>}
+                    <span className={classes.rowTitle}>{rest}</span>
                   </a>
                 );
               })}
