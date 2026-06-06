@@ -475,7 +475,7 @@ export default function SearchPage() {
                     style={{ borderColor: updateState === 'conflict' || updateState === 'error' ? '#ff3d3d' : undefined,
                              color: updateState === 'conflict' || updateState === 'error' ? '#ff3d3d' : undefined }}
                   >
-                    {updateState === 'pending' ? '…' : updateState === 'done' ? '✓ Updated' : '⇡ Update branch'}
+                    {updateState === 'pending' ? '…' : updateState === 'done' ? '✓ Updated' : '⇣ Update branch'}
                   </button>
                   {updateMsg && (
                     <span className={classes.approveMsg} style={{ color: '#ff3d3d' }}>
