@@ -679,6 +679,7 @@ type ComplexityRoot struct {
 		AllBoards     func(childComplexity int, after *string, before *string, first *int, last *int, query *string) int
 		AllBugs       func(childComplexity int, after *string, before *string, first *int, last *int, query *string) int
 		AllIdentities func(childComplexity int, after *string, before *string, first *int, last *int) int
+		Archived      func(childComplexity int) int
 		Blob          func(childComplexity int, ref string, path string) int
 		Board         func(childComplexity int, prefix string) int
 		Bug           func(childComplexity int, prefix string) int
@@ -3413,6 +3414,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Repository.AllIdentities(childComplexity, args["after"].(*string), args["before"].(*string), args["first"].(*int), args["last"].(*int)), true
 
+	case "Repository.archived":
+		if e.complexity.Repository.Archived == nil {
+			break
+		}
+
+		return e.complexity.Repository.Archived(childComplexity), true
+
 	case "Repository.blob":
 		if e.complexity.Repository.Blob == nil {
 			break
@@ -5076,6 +5084,10 @@ type OperationEdge {
 	{Name: "../schema/repository.graphql", Input: `type Repository {
     """The name of the repository. Null for the default (unnamed) repository in a single-repo setup."""
     name: String
+
+    """Whether the upstream remote has marked this repository as archived.
+    Set by the GitHub bridge during import; false when unknown."""
+    archived: Boolean!
 
     """All the boards"""
     allBoards(

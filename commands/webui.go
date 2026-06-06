@@ -194,6 +194,10 @@ func setupRoutes(env *execenv.Env, opts webUIOptions) (*mux.Router, func() error
 	// can contain slashes, so per-series id goes on the query
 	// string rather than in the path (no path ambiguity).
 	router.Path("/metrics/{repo:.+}").Handler(httpapi.NewMetricsHandler(mrc))
+	// Mirrored releases: GET /releases/{repo} lists release headers; GET
+	// with ?id=<prefix> returns one release with body + asset metadata.
+	// ?match=, ?repo=, ?drafts=0, ?pre=0 also recognised.
+	router.Path("/releases/{repo:.+}").Handler(httpapi.NewReleasesHandler(mrc))
 	router.PathPrefix("/").Handler(webui.NewHandler())
 
 	return router, mrc.Close, nil

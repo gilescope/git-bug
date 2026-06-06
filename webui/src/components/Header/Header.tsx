@@ -29,6 +29,9 @@ const useStyles = makeStyles((theme) => ({
     textDecoration: 'none',
     display: 'flex',
     alignItems: 'center',
+    textShadow: '0 0 8px currentColor, 0 0 20px currentColor',
+    letterSpacing: '0.05em',
+    fontFamily: "'JetBrains Mono', Consolas, monospace",
   },
   lightSwitch: {
     marginRight: theme.spacing(2),
@@ -37,6 +40,7 @@ const useStyles = makeStyles((theme) => ({
   logo: {
     height: '42px',
     marginRight: theme.spacing(2),
+    filter: 'drop-shadow(0 0 6px #6dff8c)',
   },
   // Nav link to /r/<repo>/projects. Only rendered when we're already
   // inside a repo route — projects are owner-scoped and there's no
@@ -46,11 +50,16 @@ const useStyles = makeStyles((theme) => ({
     textDecoration: 'none',
     padding: theme.spacing(0.5, 1),
     marginRight: theme.spacing(1),
-    fontSize: '0.9rem',
+    fontSize: '0.85rem',
+    fontFamily: "'JetBrains Mono', Consolas, monospace",
+    letterSpacing: '0.06em',
+    textTransform: 'uppercase' as const,
+    borderBottom: '1px solid transparent',
+    transition: 'all 0.15s ease',
     '&:hover': {
-      color: theme.palette.primary.contrastText,
-      background: alpha(theme.palette.primary.contrastText, 0.08),
-      borderRadius: 4,
+      color: '#6dff8c',
+      borderBottomColor: '#6dff8c',
+      textShadow: '0 0 8px #6dff8c',
     },
   },
 }));
@@ -96,6 +105,14 @@ function Header() {
               className={classes.navLink}
             >
               Metrics
+            </Link>
+          )}
+          {repoName && (
+            <Link
+              to={`/r/${encodeURIComponent(repoName)}/releases`}
+              className={classes.navLink}
+            >
+              Releases
             </Link>
           )}
           <GlobalSearch />

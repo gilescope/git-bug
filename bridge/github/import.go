@@ -58,6 +58,13 @@ func (gi *githubImporter) ImportAll(ctx context.Context, repo *cache.RepoCache, 
 
 	go func() {
 		defer close(gi.out)
+
+		// Fetch and cache repo-level metadata (archived flag) before the main loop.
+		// Non-fatal: a failure here just means the cached flag stays stale.
+		if err := gi.syncRepoMeta(ctx, repo); err != nil {
+			out <- core.NewImportError(fmt.Errorf("repo metadata: %v", err), "")
+		}
+
 		var currBug *cache.BugCache
 		var currEvent ImportEvent
 		var nextEvent ImportEvent
@@ -157,6 +164,20 @@ func (gi *githubImporter) ImportAll(ctx context.Context, repo *cache.RepoCache, 
 					out <- core.NewImportError(err, "")
 					return
 				}
+			case ReleaseEvent:
+				// Releases are self-contained — commit any in-flight bug
+				// first so we don't interleave bug ops with release ops
+				// in the operation pack.
+				if err = gi.commit(currBug, out); err != nil {
+					out <- core.NewImportError(err, "")
+					return
+				}
+				currBug = nil
+				if err = gi.ensureRelease(ctx, repo, &event.release); err != nil {
+					err = fmt.Errorf("release import: %v", err)
+					out <- core.NewImportError(err, "")
+					return
+				}
 			case PrTimelineEvent:
 				if next, ok := nextEvent.(CommentEditEvent); ok && event.Typename == "IssueComment" {
 					nextEvent = nil
@@ -183,6 +204,22 @@ func (gi *githubImporter) ImportAll(ctx context.Context, repo *cache.RepoCache, 
 	}()
 
 	return out, nil
+}
+
+const configKeyArchived = "git-bug.bridge.github.archived"
+
+// syncRepoMeta fetches repository-level metadata from GitHub and stores it in
+// the local git config so the webui can read it without a network round-trip.
+func (gi *githubImporter) syncRepoMeta(ctx context.Context, repo *cache.RepoCache) error {
+	vars := map[string]interface{}{
+		"owner": githubv4.String(gi.conf[confKeyOwner]),
+		"name":  githubv4.String(gi.conf[confKeyProject]),
+	}
+	var q repoMetaQuery
+	if err := gi.client.queryPrintMsgs(ctx, &q, vars); err != nil {
+		return err
+	}
+	return repo.LocalConfig().StoreBool(configKeyArchived, bool(q.Repository.IsArchived))
 }
 
 func (gi *githubImporter) getEventHandleMsgs() ImportEvent {

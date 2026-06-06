@@ -21,6 +21,14 @@ type userQuery struct {
 	User user `graphql:"user(login: $login)"`
 }
 
+// repoMetaQuery fetches repo-level metadata that we cache locally so the
+// webui can display it without a GitHub round-trip on every page load.
+type repoMetaQuery struct {
+	Repository struct {
+		IsArchived githubv4.Boolean `graphql:"isArchived"`
+	} `graphql:"repository(owner: $owner, name: $name)"`
+}
+
 type labelsQuery struct {
 	Repository struct {
 		Labels struct {
@@ -105,6 +113,68 @@ type timelineQuery struct {
 			TimelineItems timelineItemsConnection `graphql:"timelineItems(first: $timelineFirst, after: $timelineAfter)"`
 		} `graphql:"... on Issue"`
 	} `graphql:"node(id: $gqlNodeId)"`
+}
+
+// releasesQuery walks the repository's releases connection. GitHub's
+// release API only supports CREATED_AT ordering, so we can't use the
+// PR-style "break early when older than since" trick — we paginate
+// the full set on every sync and let ensureRelease dedupe by node id.
+type releasesQuery struct {
+	Repository struct {
+		Url      githubv4.URI
+		Releases releaseConnection `graphql:"releases(first: $releasesFirst, after: $releasesAfter, orderBy: {field: CREATED_AT, direction: DESC})"`
+	} `graphql:"repository(owner: $owner, name: $name)"`
+	RateLimit rateLimit
+}
+
+// releaseAssetsQuery is the paginated follow-up for a release whose
+// asset list overflowed the initial inline page (NumReleaseAssets).
+type releaseAssetsQuery struct {
+	Node struct {
+		Typename githubv4.String `graphql:"__typename"`
+		Release  struct {
+			ReleaseAssets releaseAssetConnection `graphql:"releaseAssets(first: $assetFirst, after: $assetAfter)"`
+		} `graphql:"... on Release"`
+	} `graphql:"node(id: $gqlNodeId)"`
+}
+
+type releaseConnection struct {
+	Nodes    []releaseNode
+	PageInfo pageInfo
+}
+
+type releaseNode struct {
+	Id           githubv4.ID
+	Name         *githubv4.String
+	Description  *githubv4.String
+	Url          githubv4.URI
+	TagName      githubv4.String
+	IsDraft      githubv4.Boolean
+	IsPrerelease githubv4.Boolean
+	CreatedAt    githubv4.DateTime
+	PublishedAt  *githubv4.DateTime
+	UpdatedAt    githubv4.DateTime
+	Author       *actor
+	TagCommit    *struct {
+		Oid githubv4.GitObjectID
+	}
+	ReleaseAssets releaseAssetConnection `graphql:"releaseAssets(first: $assetFirst)"`
+}
+
+type releaseAssetConnection struct {
+	Nodes    []releaseAssetNode
+	PageInfo pageInfo
+}
+
+type releaseAssetNode struct {
+	Id            githubv4.ID
+	Name          githubv4.String
+	ContentType   githubv4.String
+	Size          githubv4.Int
+	DownloadUrl   githubv4.URI
+	DownloadCount githubv4.Int
+	CreatedAt     githubv4.DateTime
+	UpdatedAt     githubv4.DateTime
 }
 
 type commentEditQuery struct {

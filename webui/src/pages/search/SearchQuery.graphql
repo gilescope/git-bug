@@ -2,6 +2,7 @@ query SearchAll($query: String!) {
   repositories {
     nodes {
       name
+      archived
       allBugs(query: $query, first: 20) {
         totalCount
         nodes {

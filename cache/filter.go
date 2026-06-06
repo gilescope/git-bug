@@ -116,6 +116,13 @@ func NoLabelFilter() Filter {
 	}
 }
 
+// Not inverts a Filter.
+func Not(f Filter) Filter {
+	return func(excerpt *BugExcerpt, resolvers entity.Resolvers) bool {
+		return !f(excerpt, resolvers)
+	}
+}
+
 // Matcher is a collection of Filter that implement a complex filter
 type Matcher struct {
 	Kind        []Filter
@@ -127,6 +134,14 @@ type Matcher struct {
 	Label       []Filter
 	Title       []Filter
 	NoFilters   []Filter
+
+	// Negated filters — each must not match (andMatch semantics).
+	NotKind        []Filter
+	NotStatus      []Filter
+	NotAuthor      []Filter
+	NotActor       []Filter
+	NotParticipant []Filter
+	NotLabel       []Filter
 }
 
 // compileMatcher transform a query.Filters into a specialized matcher
@@ -160,6 +175,24 @@ func compileMatcher(filters query.Filters) *Matcher {
 	}
 	if filters.NoLabel {
 		result.NoFilters = append(result.NoFilters, NoLabelFilter())
+	}
+	for _, value := range filters.NotKind {
+		result.NotKind = append(result.NotKind, Not(KindFilter(value)))
+	}
+	for _, value := range filters.NotStatus {
+		result.NotStatus = append(result.NotStatus, Not(StatusFilter(value)))
+	}
+	for _, value := range filters.NotAuthor {
+		result.NotAuthor = append(result.NotAuthor, Not(AuthorFilter(value)))
+	}
+	for _, value := range filters.NotActor {
+		result.NotActor = append(result.NotActor, Not(ActorFilter(value)))
+	}
+	for _, value := range filters.NotParticipant {
+		result.NotParticipant = append(result.NotParticipant, Not(ParticipantFilter(value)))
+	}
+	for _, value := range filters.NotLabel {
+		result.NotLabel = append(result.NotLabel, Not(LabelFilter(value)))
 	}
 
 	return result
@@ -200,6 +233,27 @@ func (f *Matcher) Match(excerpt *BugExcerpt, resolvers entity.Resolvers) bool {
 	}
 
 	if match := f.andMatch(f.Title, excerpt, resolvers); !match {
+		return false
+	}
+
+	// Negated filters: every Not* filter must pass (i.e. none of the
+	// excluded values may match).
+	if match := f.andMatch(f.NotKind, excerpt, resolvers); !match {
+		return false
+	}
+	if match := f.andMatch(f.NotStatus, excerpt, resolvers); !match {
+		return false
+	}
+	if match := f.andMatch(f.NotAuthor, excerpt, resolvers); !match {
+		return false
+	}
+	if match := f.andMatch(f.NotActor, excerpt, resolvers); !match {
+		return false
+	}
+	if match := f.andMatch(f.NotParticipant, excerpt, resolvers); !match {
+		return false
+	}
+	if match := f.andMatch(f.NotLabel, excerpt, resolvers); !match {
 		return false
 	}
 

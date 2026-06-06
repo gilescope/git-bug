@@ -1060,6 +1060,8 @@ func (ec *executionContext) fieldContext_Query_repository(ctx context.Context, f
 			switch field.Name {
 			case "name":
 				return ec.fieldContext_Repository_name(ctx, field)
+			case "archived":
+				return ec.fieldContext_Repository_archived(ctx, field)
 			case "allBoards":
 				return ec.fieldContext_Repository_allBoards(ctx, field)
 			case "board":

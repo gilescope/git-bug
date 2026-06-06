@@ -1,104 +1,180 @@
 import makeStyles from '@mui/styles/makeStyles';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useLocation, Link } from 'react-router';
 
 import { useSearchAllQuery } from './SearchQuery.generated';
 
 const useStyles = makeStyles((theme) => ({
-  main: {
-    maxWidth: 900,
-    margin: 'auto',
-    marginTop: theme.spacing(4),
-    padding: theme.spacing(2),
+  root: {
+    display: 'flex',
+    height: 'calc(100vh - 64px)',
+    overflow: 'hidden',
+  },
+  // ── left panel ────────────────────────────────────────────────────────────
+  left: {
+    width: 380,
+    minWidth: 280,
+    display: 'flex',
+    flexDirection: 'column',
+    borderRight: `1px solid ${theme.palette.divider}`,
+    overflow: 'hidden',
+  },
+  leftHeader: {
+    padding: theme.spacing(2, 2, 1),
+    flexShrink: 0,
+    borderBottom: `1px solid ${theme.palette.divider}`,
   },
   heading: {
-    ...theme.typography.h5,
-    marginBottom: theme.spacing(1),
+    ...theme.typography.h6,
+    margin: 0,
   },
   sub: {
     color: theme.palette.text.secondary,
-    marginBottom: theme.spacing(2),
+    fontSize: '0.8rem',
+    marginTop: theme.spacing(0.5),
+  },
+  leftScroll: {
+    flex: 1,
+    overflowY: 'auto',
   },
   repoBlock: {
-    marginTop: theme.spacing(3),
-    borderTop: `1px solid ${theme.palette.divider}`,
-    paddingTop: theme.spacing(1),
+    borderBottom: `1px solid ${theme.palette.divider}`,
+    paddingBottom: theme.spacing(0.5),
   },
   repoHeader: {
     display: 'flex',
-    alignItems: 'baseline',
-    gap: theme.spacing(1),
-    marginBottom: theme.spacing(1),
+    alignItems: 'center',
+    gap: theme.spacing(0.5),
+    padding: theme.spacing(1, 1.5, 0.25),
   },
   repoName: {
     fontWeight: 600,
-    color: theme.palette.text.primary,
+    fontSize: '0.8rem',
+    color: theme.palette.text.secondary,
     textDecoration: 'none',
+    textTransform: 'uppercase',
+    letterSpacing: '0.05em',
+    '&:hover': { color: theme.palette.primary.main },
   },
   count: {
-    color: theme.palette.text.secondary,
-    fontSize: '0.9rem',
+    color: theme.palette.text.disabled,
+    fontSize: '0.75rem',
   },
   row: {
-    padding: theme.spacing(0.75, 1),
+    padding: theme.spacing(0.75, 1.5),
     display: 'flex',
     alignItems: 'baseline',
-    gap: theme.spacing(1),
-    '&:hover': { background: theme.palette.action.hover },
+    gap: theme.spacing(0.75),
+    cursor: 'pointer',
     textDecoration: 'none',
     color: theme.palette.text.primary,
+    borderLeft: '2px solid transparent',
+    '&:hover': {
+      background: theme.palette.action.hover,
+      borderLeftColor: theme.palette.divider,
+    },
+  },
+  rowSelected: {
+    background: theme.palette.action.selected,
+    borderLeft: `2px solid ${theme.palette.primary.main}`,
   },
   rowMeta: {
     color: theme.palette.text.secondary,
-    fontSize: '0.85rem',
-    fontFamily:
-      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+    fontSize: '0.78rem',
+    marginLeft: 'auto',
+    whiteSpace: 'nowrap',
   },
   kindBadge: {
-    padding: '1px 6px',
-    borderRadius: 8,
-    fontSize: '0.7rem',
-    textTransform: 'uppercase',
+    padding: '1px 5px',
+    borderRadius: 6,
+    fontSize: '0.65rem',
+    textTransform: 'uppercase' as const,
     color: 'white',
     background: theme.palette.primary.main,
+    flexShrink: 0,
+  },
+  rowTitle: {
+    fontSize: '0.88rem',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+    flex: 1,
   },
   empty: {
     color: theme.palette.text.secondary,
-    marginTop: theme.spacing(2),
+    padding: theme.spacing(3, 2),
+    fontSize: '0.9rem',
+  },
+  // ── right panel ───────────────────────────────────────────────────────────
+  rightWrap: {
+    flex: 1,
+    overflow: 'hidden',
+    display: 'flex',
+    alignItems: 'stretch',
+    // perspective anchored at right so the panel swings away to the right
+    perspective: '1400px',
+    perspectiveOrigin: 'right center',
+    background: theme.palette.background.default,
+  },
+  rightPanel: {
+    flex: 1,
+    transformOrigin: 'left center',
+    transform: 'rotateY(-8deg)',
+    transformStyle: 'preserve-3d',
+    overflow: 'hidden',
+    display: 'flex',
+    flexDirection: 'column',
+    border: `1px solid ${theme.palette.divider}`,
+    borderLeft: 'none',
+    background: theme.palette.background.paper,
+    // shadow to reinforce the depth recession
+    boxShadow: '4px 0 32px rgba(0,0,0,0.4)',
+  },
+  iframe: {
+    flex: 1,
+    border: 'none',
+    width: '100%',
+  },
+  noSelection: {
+    flex: 1,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    color: theme.palette.text.disabled,
+    fontSize: '0.9rem',
+    letterSpacing: '0.1em',
+    textTransform: 'uppercase',
   },
 }));
 
-/** parseScope pulls repo: and org: tokens out of the raw query string.
- *  Everything else is passed through to the server unchanged. */
+/** parseScope pulls repo:, org:, and is:archived tokens out of the raw query.
+ *  Everything else is forwarded to the server. */
 function parseScope(raw: string): {
   repos: string[];
   orgs: string[];
+  archived: boolean | null; // null = no filter
   rest: string;
 } {
   const repos: string[] = [];
   const orgs: string[] = [];
+  let archived: boolean | null = null;
   const rest: string[] = [];
-  // Minimal tokenizer: respects double-quoted chunks so `title:"foo bar"` is
-  // one token. Matches the DSL used by the list page filter.
   const tokens = raw.match(/"[^"]*"|\S+/g) ?? [];
   for (const t of tokens) {
-    const m = t.match(/^(\w+):(.+)$/);
-    if (m && m[1] === 'repo') {
-      repos.push(m[2].replace(/^"|"$/g, ''));
-    } else if (m && m[1] === 'org') {
-      orgs.push(m[2].replace(/^"|"$/g, ''));
+    const m = t.match(/^([!-]?)(\w+):(.+)$/);
+    if (m && m[2] === 'repo') {
+      repos.push(m[3].replace(/^"|"$/g, ''));
+    } else if (m && m[2] === 'org') {
+      orgs.push(m[3].replace(/^"|"$/g, ''));
+    } else if (m && m[2] === 'is' && m[3] === 'archived') {
+      archived = m[1] === '' ? true : false;
     } else {
       rest.push(t);
     }
   }
-  return { repos, orgs, rest: rest.join(' ') };
+  return { repos, orgs, archived, rest: rest.join(' ') };
 }
 
-/** matchScope decides whether a given repo name should be included in the
- *  results. An empty scope = accept all. A `repo:` token matches either
- *  the full "org/repo" name or just the basename after the slash, so
- *  `repo:example-counter` and `repo:midnightntwrk/example-counter` both
- *  resolve the expected repo. `org:` matches the first path segment. */
 function matchScope(
   name: string,
   repos: string[],
@@ -109,115 +185,129 @@ function matchScope(
   const slash = lower.indexOf('/');
   const orgPart = slash >= 0 ? lower.slice(0, slash) : '';
   const basePart = slash >= 0 ? lower.slice(slash + 1) : lower;
-  if (
-    repos.some((r) => {
-      const v = r.toLowerCase();
-      return v === lower || v === basePart;
-    })
-  ) {
-    return true;
-  }
+  if (repos.some((r) => { const v = r.toLowerCase(); return v === lower || v === basePart; })) return true;
   if (orgs.some((o) => o.toLowerCase() === orgPart)) return true;
   return false;
+}
+
+interface SelectedBug {
+  repo: string;
+  id: string;
+  url: string;
 }
 
 export default function SearchPage() {
   const classes = useStyles();
   const location = useLocation();
   const raw = new URLSearchParams(location.search).get('q') ?? '';
+  const [selected, setSelected] = useState<SelectedBug | null>(null);
 
   const scope = useMemo(() => parseScope(raw), [raw]);
 
-  // Pass only the non-scope portion of the query to the server; the scope
-  // is applied client-side after the response is back.
   const { data, loading, error } = useSearchAllQuery({
     variables: { query: scope.rest || 'status:open status:draft' },
-    // We want up-to-date results every time since these are cross-repo
-    // fan-out; cache-and-network gives immediate stale + fresh update.
     fetchPolicy: 'cache-and-network',
   });
-
-  if (loading && !data) {
-    return (
-      <main className={classes.main}>
-        <div className={classes.heading}>Searching…</div>
-        <div className={classes.sub}>{raw}</div>
-      </main>
-    );
-  }
-  if (error) {
-    return (
-      <main className={classes.main}>
-        <div className={classes.heading}>Search error</div>
-        <div className={classes.sub}>{error.message}</div>
-      </main>
-    );
-  }
 
   const nodes = data?.repositories.nodes ?? [];
   const matched = nodes
     .filter((r) => r.name && r.name !== '__default')
     .filter((r) => matchScope(r.name!, scope.repos, scope.orgs))
+    .filter((r) => scope.archived === null || r.archived === scope.archived)
     .filter((r) => r.allBugs.totalCount > 0)
     .sort((a, b) => b.allBugs.totalCount - a.allBugs.totalCount);
 
   const totalHits = matched.reduce((s, r) => s + r.allBugs.totalCount, 0);
   const totalRepos = matched.length;
 
+  const serverQuery = scope.rest || 'status:open status:draft';
+
   return (
-    <main className={classes.main}>
-      <div className={classes.heading}>Search</div>
-      <div className={classes.sub}>
-        <code>{raw || '(no query)'}</code> — {totalHits} result
-        {totalHits === 1 ? '' : 's'} across {totalRepos} repo
-        {totalRepos === 1 ? '' : 's'}
+    <div className={classes.root}>
+      {/* ── LEFT: results list ── */}
+      <div className={classes.left}>
+        <div className={classes.leftHeader}>
+          <div className={classes.heading}>Search</div>
+          <div className={classes.sub}>
+            <code>{raw || '(no query)'}</code>
+            {' '}—{' '}
+            {loading && !data ? 'loading…' : `${totalHits} result${totalHits === 1 ? '' : 's'} across ${totalRepos} repo${totalRepos === 1 ? '' : 's'}`}
+          </div>
+        </div>
+
+        <div className={classes.leftScroll}>
+          {error && (
+            <div className={classes.empty}>Error: {error.message}</div>
+          )}
+
+          {!error && !loading && matched.length === 0 && (
+            <div className={classes.empty}>No matches.</div>
+          )}
+
+          {matched.map((repo) => (
+            <section key={repo.name} className={classes.repoBlock}>
+              <div className={classes.repoHeader}>
+                <Link
+                  to={`/r/${encodeURIComponent(repo.name!)}/?q=${encodeURIComponent(serverQuery)}`}
+                  className={classes.repoName}
+                >
+                  {repo.name}
+                </Link>
+                <span className={classes.count}>
+                  {repo.allBugs.totalCount}
+                </span>
+                {repo.allBugs.totalCount > repo.allBugs.nodes.length && (
+                  <Link
+                    to={`/r/${encodeURIComponent(repo.name!)}/?q=${encodeURIComponent(serverQuery)}`}
+                    className={classes.count}
+                  >
+                    (all →)
+                  </Link>
+                )}
+              </div>
+              {repo.allBugs.nodes.map((bug) => {
+                const bugUrl = `/r/${encodeURIComponent(repo.name!)}/bug/${bug.id}`;
+                const isSelected = selected?.id === bug.id && selected?.repo === repo.name;
+                return (
+                  <a
+                    key={bug.id}
+                    href={bugUrl}
+                    className={`${classes.row}${isSelected ? ` ${classes.rowSelected}` : ''}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setSelected({ repo: repo.name!, id: bug.id, url: bugUrl });
+                    }}
+                  >
+                    <span className={classes.kindBadge}>{bug.kind}</span>
+                    <span className={classes.rowTitle}>{bug.title}</span>
+                    <span className={classes.rowMeta}>
+                      {bug.humanId}
+                    </span>
+                  </a>
+                );
+              })}
+            </section>
+          ))}
+        </div>
       </div>
 
-      {matched.length === 0 && (
-        <div className={classes.empty}>No matches.</div>
-      )}
-
-      {matched.map((repo) => (
-        <section key={repo.name} className={classes.repoBlock}>
-          <div className={classes.repoHeader}>
-            <Link
-              to={`/r/${encodeURIComponent(repo.name!)}/?q=${encodeURIComponent(
-                scope.rest || 'status:open status:draft'
-              )}`}
-              className={classes.repoName}
-            >
-              {repo.name}
-            </Link>
-            <span className={classes.count}>
-              {repo.allBugs.totalCount} hit
-              {repo.allBugs.totalCount === 1 ? '' : 's'}
-            </span>
-            {repo.allBugs.totalCount > repo.allBugs.nodes.length && (
-              <Link
-                to={`/r/${encodeURIComponent(
-                  repo.name!
-                )}/?q=${encodeURIComponent(scope.rest || 'status:open status:draft')}`}
-                className={classes.count}
-              >
-                (view all →)
-              </Link>
-            )}
-          </div>
-          {repo.allBugs.nodes.map((bug) => (
-            <Link
-              key={bug.id}
-              to={`/r/${encodeURIComponent(repo.name!)}/bug/${bug.id}`}
-              className={classes.row}
-            >
-              <span className={classes.kindBadge}>{bug.kind}</span>
-              <span>{bug.title}</span>
-              <span className={classes.rowMeta}>
-                {bug.humanId} {bug.status.toLowerCase()}
-              </span>
-            </Link>
-          ))}
-        </section>
-      ))}
-    </main>
+      {/* ── RIGHT: 3D detail panel ── */}
+      <div className={classes.rightWrap}>
+        <div className={classes.rightPanel}>
+          {selected ? (
+            <iframe
+              key={selected.url}
+              src={selected.url}
+              className={classes.iframe}
+              title="bug detail"
+            />
+          ) : (
+            <div className={classes.noSelection}>
+              ▸ select an item
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

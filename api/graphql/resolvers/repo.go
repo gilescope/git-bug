@@ -32,6 +32,10 @@ func (repoResolver) Name(_ context.Context, obj *models.Repository) (*string, er
 	return &name, nil
 }
 
+func (repoResolver) Archived(_ context.Context, obj *models.Repository) (bool, error) {
+	return obj.Repo.IsArchived(), nil
+}
+
 func (r repoResolver) AllBoards(ctx context.Context, obj *models.Repository, after *string, before *string, first *int, last *int, query *string) (*models.BoardConnection, error) {
 	input := models.ConnectionInput{
 		Before: before,

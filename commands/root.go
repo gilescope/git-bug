@@ -11,6 +11,7 @@ import (
 	bugcmd "github.com/git-bug/git-bug/commands/bug"
 	"github.com/git-bug/git-bug/commands/execenv"
 	metriccmd "github.com/git-bug/git-bug/commands/metric"
+	releasecmd "github.com/git-bug/git-bug/commands/release"
 	"github.com/git-bug/git-bug/commands/user"
 )
 
@@ -62,6 +63,7 @@ the same git remote you are already using to collaborate with other people.
 	addCmdWithGroup(boardcmd.NewBoardCommand(env), entityGroup)
 	addCmdWithGroup(bugcmd.NewBugCommand(env), entityGroup)
 	addCmdWithGroup(metriccmd.NewMetricCommand(env), entityGroup)
+	addCmdWithGroup(releasecmd.NewReleaseCommand(env), entityGroup)
 	addCmdWithGroup(usercmd.NewUserCommand(env), entityGroup)
 	addCmdWithGroup(newLabelCommand(env), entityGroup)
 

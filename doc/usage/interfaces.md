@@ -27,6 +27,19 @@ information.
 
 To serve the website locally, run `git bug webui` in your terminal.
 
+**Multi-repo mode:** pass `--root <dir>` to scan a directory for
+`<org>/<repo>` siblings and serve them all in one session. This is useful
+when working with a mirror of a GitHub organisation where every repo lives
+under a common parent:
+
+```sh
+git bug webui --root ~/git/myorg
+```
+
+Each repo appears as `myorg/reponame` in the UI. Multi-repo mode is
+automatically read-only. Individual repos can also be added one at a time
+with `--repo <path>` (repeatable).
+
 > [!NOTE]
 > The web interface is alpha-level software and does not support all of the
 > features of `git-bug`. We recommend using the TUI for most day-to-day
@@ -52,7 +65,7 @@ To serve the website locally, run `git bug webui` in your terminal.
 
 ______________________________________________________________________
 
-##### See more
+### See more
 
 - [Filtering query results][docs/usage/filter]
 - [How to use bridges][docs/usage/bridges]

@@ -2,6 +2,7 @@ import { gql, useQuery } from '@apollo/client';
 import * as React from 'react';
 import { Route, Routes } from 'react-router';
 
+import CyberpunkCanvas from './components/CyberpunkCanvas';
 import Layout from './components/Header';
 import RepoContextBinder from './components/RepoContext';
 import BugPage from './pages/bug';
@@ -11,6 +12,7 @@ import MetricsPage from './pages/metrics/MetricsPage';
 import NewBugPage from './pages/new/NewBugPage';
 import NotFoundPage from './pages/notfound/NotFoundPage';
 import ProjectsPage from './pages/projects/ProjectsPage';
+import ReleasesPage from './pages/releases/ReleasesPage';
 import ReposLanding from './pages/repos/ReposLanding';
 import SearchPage from './pages/search/SearchPage';
 
@@ -44,6 +46,7 @@ function RootRoute() {
 export default function App() {
   return (
     <React.StrictMode>
+      <CyberpunkCanvas />
       <Layout>
         <Routes>
           {/* Multi-repo scoped routes. RepoContextBinder reads :repoName and
@@ -60,6 +63,7 @@ export default function App() {
                   <Route path="/user/:id" element={<IdentityPage />} />
                   <Route path="/projects" element={<ProjectsPage />} />
                   <Route path="/metrics" element={<MetricsPage />} />
+                  <Route path="/releases" element={<ReleasesPage />} />
                   <Route element={<NotFoundPage />} />
                 </Routes>
               </RepoContextBinder>

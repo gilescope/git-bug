@@ -36,21 +36,61 @@ func Parse(query string) (*Query, error) {
 				if err != nil {
 					return nil, err
 				}
-				q.Kind = append(q.Kind, kind)
+				if t.negated {
+					q.NotKind = append(q.NotKind, kind)
+				} else {
+					q.Kind = append(q.Kind, kind)
+				}
 			case "status", "state":
 				status, err := common.StatusFromString(t.value)
 				if err != nil {
 					return nil, err
 				}
-				q.Status = append(q.Status, status)
+				if t.negated {
+					q.NotStatus = append(q.NotStatus, status)
+				} else {
+					q.Status = append(q.Status, status)
+				}
+			case "is":
+				switch t.value {
+				case "archived":
+					v := !t.negated
+					q.Archived = &v
+				default:
+					status, err := common.StatusFromString(t.value)
+					if err != nil {
+						return nil, err
+					}
+					if t.negated {
+						q.NotStatus = append(q.NotStatus, status)
+					} else {
+						q.Status = append(q.Status, status)
+					}
+				}
 			case "author":
-				q.Author = append(q.Author, t.value)
+				if t.negated {
+					q.NotAuthor = append(q.NotAuthor, t.value)
+				} else {
+					q.Author = append(q.Author, t.value)
+				}
 			case "actor":
-				q.Actor = append(q.Actor, t.value)
+				if t.negated {
+					q.NotActor = append(q.NotActor, t.value)
+				} else {
+					q.Actor = append(q.Actor, t.value)
+				}
 			case "participant":
-				q.Participant = append(q.Participant, t.value)
+				if t.negated {
+					q.NotParticipant = append(q.NotParticipant, t.value)
+				} else {
+					q.Participant = append(q.Participant, t.value)
+				}
 			case "label":
-				q.Label = append(q.Label, t.value)
+				if t.negated {
+					q.NotLabel = append(q.NotLabel, t.value)
+				} else {
+					q.Label = append(q.Label, t.value)
+				}
 			case "title":
 				q.Title = append(q.Title, t.value)
 			case "repo":

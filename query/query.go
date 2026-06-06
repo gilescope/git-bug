@@ -48,6 +48,19 @@ type Filters struct {
 	// strings on the repo name's "<org>/<name>" form.
 	Repo []string
 	Org  []string
+
+	// Negated filters: -foo:bar / !foo:bar exclude matching bugs.
+	NotKind        []common.Kind
+	NotStatus      []common.Status
+	NotAuthor      []string
+	NotActor       []string
+	NotParticipant []string
+	NotLabel       []string
+
+	// Archived is a tri-state repo-level filter (nil = no constraint,
+	// true = only archived repos, false = only non-archived repos).
+	// No-op in single-repo mode; applied client-side in multi-repo search.
+	Archived *bool
 }
 
 type OrderBy int

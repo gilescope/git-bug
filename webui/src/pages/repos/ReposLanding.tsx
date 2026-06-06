@@ -12,6 +12,7 @@ const REPOS_QUERY = gql`
       totalCount
       nodes {
         name
+        archived
         allBugs(query: "kind:pr", first: 0) {
           totalCount
         }
@@ -28,6 +29,7 @@ interface ReposData {
     totalCount: number;
     nodes: Array<{
       name: string | null;
+      archived: boolean;
       allBugs: { totalCount: number };
       issues: { totalCount: number };
     }>;
@@ -64,6 +66,15 @@ const useStyles = makeStyles((theme) => ({
     color: theme.palette.text.secondary,
     fontSize: '0.9rem',
   },
+  archivedBadge: {
+    marginLeft: theme.spacing(1),
+    padding: '1px 6px',
+    borderRadius: 4,
+    fontSize: '0.7rem',
+    textTransform: 'uppercase' as const,
+    color: theme.palette.text.disabled,
+    border: `1px solid ${theme.palette.divider}`,
+  },
 }));
 
 export default function ReposLanding() {
@@ -93,7 +104,12 @@ export default function ReposLanding() {
             className={classes.row}
             style={{ textDecoration: 'none' }}
           >
-            <span className={classes.name}>{r.name}</span>
+            <span className={classes.name}>
+              {r.name}
+              {r.archived && (
+                <span className={classes.archivedBadge}>archived</span>
+              )}
+            </span>
             <span className={classes.count}>
               {r.issues.totalCount} issues
             </span>

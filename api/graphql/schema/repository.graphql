@@ -2,6 +2,10 @@ type Repository {
     """The name of the repository. Null for the default (unnamed) repository in a single-repo setup."""
     name: String
 
+    """Whether the upstream remote has marked this repository as archived.
+    Set by the GitHub bridge during import; false when unknown."""
+    archived: Boolean!
+
     """All the boards"""
     allBoards(
       """Returns the elements in the list that come after the specified cursor."""
