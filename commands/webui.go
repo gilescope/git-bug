@@ -180,7 +180,7 @@ func setupRoutes(env *execenv.Env, opts webUIOptions) (*mux.Router, func() error
 	router.Path("/upload/{repo}").Methods("POST").Handler(httpapi.NewGitUploadFileHandler(mrc))
 	syncHandler := httpapi.NewSyncHandler(mrc, repoPath)
 	router.Path("/sync").Handler(syncHandler)
-	syncHandler.StartAutoSync(env.Ctx, 15*time.Minute)
+	syncHandler.StartAutoSync(env.Ctx, 30*time.Minute)
 	reviewHandler := httpapi.NewReviewHandler(repoPath)
 	router.Path("/review").Methods("POST").Handler(reviewHandler)
 	router.Path("/review/update").Methods("POST").Handler(reviewHandler)
