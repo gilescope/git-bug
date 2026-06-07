@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -30,14 +31,17 @@ import (
 // Sync runs are background goroutines; the HTTP response returns
 // immediately. The UI polls GET.
 const (
-	// metricsSyncInterval gates how often workflow-metrics are pulled per
-	// repo. Metrics are idempotent but each sync costs ≥2 REST calls; at
-	// 151 repos that's 300+ calls per cycle. 2h keeps the data fresh
-	// without burning the budget on quiet repos.
-	metricsSyncInterval = 2 * time.Hour
 	// projectsSyncInterval gates the owner-scoped GitHub Projects V2 pull.
 	// Projects change infrequently; 4h is plenty for planning use-cases.
 	projectsSyncInterval = 4 * time.Hour
+	// minSyncInterval is the shortest gap allowed between two successive bulk
+	// syncs. Prevents back-to-back runs when a sync itself takes longer than
+	// the ticker period.
+	minSyncInterval = 20 * time.Minute
+	// minBudgetThreshold is the minimum GitHub GraphQL rate-limit budget
+	// required to start a bulk sync. 300 is conservative — enough for ~150
+	// repos × 2 calls/repo on a quiet catchup cycle.
+	minBudgetThreshold = 300
 )
 
 type SyncHandler struct {
@@ -55,9 +59,6 @@ type SyncHandler struct {
 	// each repo is self-contained. The only hard rule is that the same
 	// repo can't be synced twice at once.
 	adhoc map[string]context.CancelFunc
-	// Per-repo timestamps for rate-limited subsystems. Protected by mu.
-	lastMetricsSync  map[string]time.Time
-	lastProjectsSync map[string]time.Time
 }
 
 // SyncStatus is the shape returned by GET /sync. It is intentionally flat
@@ -114,12 +115,10 @@ const (
 
 func NewSyncHandler(mrc *cache.MultiRepoCache, repoPath map[string]string) *SyncHandler {
 	return &SyncHandler{
-		mrc:              mrc,
-		repoPath:         repoPath,
-		bulk:             SyncStatus{Active: []string{}, Errors: map[string]string{}},
-		adhoc:            map[string]context.CancelFunc{},
-		lastMetricsSync:  map[string]time.Time{},
-		lastProjectsSync: map[string]time.Time{},
+		mrc:      mrc,
+		repoPath: repoPath,
+		bulk:     SyncStatus{Active: []string{}, Errors: map[string]string{}},
+		adhoc:    map[string]context.CancelFunc{},
 	}
 }
 
@@ -236,21 +235,34 @@ func (h *SyncHandler) startBackfill(w http.ResponseWriter, repoName string, days
 	h.writeStatus(w)
 }
 
-// tryStartBulk attempts to kick off a bulk sync, returning false if one is
-// already running or the GitHub rate-limit budget is critically low (< 300
-// remaining). Callers that need a cancellable run (e.g. the auto-sync loop)
-// should pass a derived context; HTTP callers pass context.Background() so
-// the bulk run outlives any individual request.
+// tryStartBulk attempts to kick off a bulk sync. Returns false without
+// starting if:
+//   - a bulk sync is already running
+//   - the GitHub rate-limit budget is critically low (< minBudgetThreshold)
+//   - the last sync finished less than minSyncInterval ago
+//
+// Callers that need a cancellable run (e.g. the auto-sync loop) should pass
+// a derived context; HTTP callers pass context.Background() so the bulk run
+// outlives any individual request.
 func (h *SyncHandler) tryStartBulk(ctx context.Context) bool {
+	// Rate-limit gate: skip when budget is near-empty to prevent a storm of
+	// failing GraphQL calls that would burn retries against an empty quota.
+	if _, remaining, limit, resetAt := github.LastRateLimit(); limit > 0 && remaining < minBudgetThreshold {
+		log.Printf("sync: rate-limit gate — %d/%d points remaining, resets %s; skipping cycle",
+			remaining, limit, resetAt.Format(time.RFC3339))
+		return false
+	}
+
 	repos := h.mrc.AllRepos()
+
 	h.mu.Lock()
 	if h.bulk.Running {
 		h.mu.Unlock()
 		return false
 	}
-	// Gate: don't start if the GitHub rate limit is nearly exhausted.
-	// 300 is enough for a few individual syncs but not a full bulk run.
-	if _, remaining, limit, _ := github.LastRateLimit(); limit > 0 && remaining < 300 {
+	// Minimum-interval guard: avoid back-to-back syncs when a run takes
+	// longer than the ticker period (e.g. a slow initial sync on many repos).
+	if !h.bulk.FinishedAt.IsZero() && time.Since(h.bulk.FinishedAt) < minSyncInterval {
 		h.mu.Unlock()
 		return false
 	}
@@ -335,7 +347,7 @@ func (h *SyncHandler) startAdhoc(w http.ResponseWriter, repoName string) {
 	h.mu.Unlock()
 
 	go func() {
-		bugs, ids, err := h.syncOneRepo(ctx, rc, h.repoPath[repoName])
+		bugs, ids, err := syncOneRepo(ctx, rc, h.repoPath[repoName])
 		h.mu.Lock()
 		delete(h.adhoc, repoName)
 		h.bulk.ImportedBugs += bugs
@@ -415,7 +427,7 @@ func (h *SyncHandler) runPool(ctx context.Context, repos []*cache.RepoCache, wor
 					return
 				}
 				h.markActive(repo.Name(), true)
-				bugs, ids, err := h.syncOneRepo(ctx, repo, h.repoPath[repo.Name()])
+				bugs, ids, err := syncOneRepo(ctx, repo, h.repoPath[repo.Name()])
 				h.markActive(repo.Name(), false)
 
 				h.mu.Lock()
@@ -509,9 +521,11 @@ func classifyRepo(repo *cache.RepoCache) syncKind {
 // syncOneRepo runs the equivalent of `git-bug bridge pull` on a single repo.
 // Repos without any bridge configured are treated as no-ops, not errors.
 //
-// Metrics and projects syncs are gated by per-repo timestamps (metricsSyncInterval
-// / projectsSyncInterval) to avoid burning API budget on every cycle.
-func (h *SyncHandler) syncOneRepo(ctx context.Context, repo *cache.RepoCache, repoPath string) (int, int, error) {
+// Projects and metrics syncs are gated to avoid burning API budget on every
+// cycle. Projects: reads snapshot FetchedAt (projectsSyncInterval = 4h).
+// Metrics: reads persisted config key (MetricsMinInterval = 2h), survives
+// process restarts.
+func syncOneRepo(ctx context.Context, repo *cache.RepoCache, repoPath string) (int, int, error) {
 	b, err := bridge.DefaultBridge(repo)
 	if err != nil {
 		return 0, 0, nil
@@ -537,36 +551,33 @@ func (h *SyncHandler) syncOneRepo(ctx context.Context, repo *cache.RepoCache, re
 		}
 	}
 
-	name := repo.Name()
-	now := time.Now()
-
-	// Projects sync: owner-scoped, best-effort, gated to projectsSyncInterval.
-	if repoPath != "" {
-		h.mu.Lock()
-		dueProjects := now.Sub(h.lastProjectsSync[name]) >= projectsSyncInterval
-		h.mu.Unlock()
-		if dueProjects {
-			if _, perr := github.SyncProjects(ctx, repo, repoPath); perr == nil {
-				h.mu.Lock()
-				h.lastProjectsSync[name] = now
-				h.mu.Unlock()
-			}
+	// Projects sync: owner-scoped, best-effort, gated by snapshot FetchedAt.
+	if repoPath != "" && shouldSyncProjects(repoPath) {
+		if _, perr := github.SyncProjects(ctx, repo, repoPath); perr != nil {
+			return bugs, ids, nil
 		}
 	}
 
-	// Metrics sync: gated to metricsSyncInterval per repo.
-	h.mu.Lock()
-	dueMetrics := now.Sub(h.lastMetricsSync[name]) >= metricsSyncInterval
-	h.mu.Unlock()
-	if dueMetrics {
-		if err := github.SyncWorkflowMetrics(ctx, repo, workflowRunsPerSync); err == nil {
-			h.mu.Lock()
-			h.lastMetricsSync[name] = now
-			h.mu.Unlock()
+	// CI metrics ingestion: gated by MetricsMinInterval (2h) persisted in
+	// local config. Survives restarts unlike in-memory gating.
+	if github.ShouldSyncMetrics(repo) {
+		if merr := github.SyncWorkflowMetrics(ctx, repo, workflowRunsPerSync); merr == nil {
+			_ = github.WriteMetricsSyncTime(repo, time.Now())
 		}
 	}
 
 	return bugs, ids, nil
+}
+
+// shouldSyncProjects returns true if the existing snapshot is absent
+// or older than projectsSyncInterval. Cheap: just stat + JSON decode,
+// no network calls.
+func shouldSyncProjects(repoPath string) bool {
+	snap, err := github.ReadProjectsSnapshot(repoPath)
+	if err != nil || snap == nil {
+		return true
+	}
+	return time.Since(snap.FetchedAt) >= projectsSyncInterval
 }
 
 // workflowRunsPerSync caps how many workflow runs we pull per call.

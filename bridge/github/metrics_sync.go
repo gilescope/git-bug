@@ -419,6 +419,40 @@ func restGET(ctx context.Context, client *http.Client, u string, out interface{}
 // fix takes effect without requiring a manual wipe.
 const confKeyLastRunId = "metrics.lastRunId.v3"
 
+// confKeyMetricsLastSync stores the RFC3339 timestamp of the last
+// successful SyncWorkflowMetrics call. Used by ShouldSyncMetrics to
+// throttle REST API spend on busy orgs.
+const confKeyMetricsLastSync = "metrics.lastSyncAt"
+
+// MetricsMinInterval is how long we wait between incremental metrics
+// syncs. CI runs land at most a few times per hour; checking every
+// 2 hours still catches up fine while cutting REST calls ~8x vs
+// running on every catchup cycle (default 30 min).
+const MetricsMinInterval = 2 * time.Hour
+
+// ShouldSyncMetrics returns true if enough time has elapsed since the
+// last recorded metrics sync, or if no sync has been recorded yet.
+func ShouldSyncMetrics(repo *cache.RepoCache) bool {
+	kv, err := repo.LocalConfig().ReadAll("git-bug.bridge.github." + confKeyMetricsLastSync)
+	if err != nil || len(kv) == 0 {
+		return true
+	}
+	t, err := time.Parse(time.RFC3339, kv["git-bug.bridge.github."+confKeyMetricsLastSync])
+	if err != nil {
+		return true
+	}
+	return time.Since(t) >= MetricsMinInterval
+}
+
+// WriteMetricsSyncTime records the current time as the last successful
+// metrics sync timestamp for this repo.
+func WriteMetricsSyncTime(repo *cache.RepoCache, at time.Time) error {
+	return repo.LocalConfig().StoreString(
+		"git-bug.bridge.github."+confKeyMetricsLastSync,
+		at.Format(time.RFC3339),
+	)
+}
+
 func readLastSeenRunId(repo *cache.RepoCache) (int64, error) {
 	kv, err := repo.LocalConfig().ReadAll("git-bug.bridge.github." + confKeyLastRunId)
 	if err != nil || len(kv) == 0 {
