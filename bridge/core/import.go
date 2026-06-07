@@ -35,6 +35,9 @@ const (
 	// Identity has been created
 	ImportEventIdentity
 
+	// Release has been mirrored (created or updated)
+	ImportEventRelease
+
 	// Something wrong happened during import that is worth notifying to the user
 	// but not severe enough to consider the import a failure.
 	ImportEventWarning
@@ -78,6 +81,8 @@ func (er ImportResult) String() string {
 		return fmt.Sprintf("[%s] new review comment: %s", er.EntityId.Human(), er.ComponentId)
 	case ImportEventIdentity:
 		return fmt.Sprintf("[%s] new identity: %s", er.EntityId.Human(), er.EntityId)
+	case ImportEventRelease:
+		return fmt.Sprintf("[%s] release: %s", er.EntityId.Human(), er.Reason)
 	case ImportEventNothing:
 		if er.EntityId != "" {
 			return fmt.Sprintf("no action taken on entity %s: %s", er.EntityId, er.Reason)
@@ -200,6 +205,18 @@ func NewImportIdentity(entityId entity.Id) ImportResult {
 	return ImportResult{
 		EntityId: entityId,
 		Event:    ImportEventIdentity,
+	}
+}
+
+// NewImportRelease reports that a release was mirrored. Reason carries
+// a human-readable summary ("created v1.2.3", "updated v1.2.3: body
+// changed", "added 2 assets") so the CLI / UI can show what happened
+// without re-querying the entity.
+func NewImportRelease(entityId entity.Id, reason string) ImportResult {
+	return ImportResult{
+		EntityId: entityId,
+		Reason:   reason,
+		Event:    ImportEventRelease,
 	}
 }
 

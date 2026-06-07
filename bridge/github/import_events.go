@@ -58,3 +58,12 @@ type CommentEditEvent struct {
 }
 
 func (CommentEditEvent) isImportEvent() {}
+
+// ReleaseEvent is one mirrored release plus its asset list. Releases
+// are self-contained (no per-release timeline / comments in v1), so a
+// single event carries everything ensureRelease needs.
+type ReleaseEvent struct {
+	release releaseNode
+}
+
+func (ReleaseEvent) isImportEvent() {}

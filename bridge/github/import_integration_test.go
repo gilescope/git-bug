@@ -76,6 +76,7 @@ func TestGithubImporterIntegration(t *testing.T) {
 }
 
 func setupExpectations(t *testing.T, mock *mocks.Client) {
+	expectRepoMetaQuery(mock)
 	rateLimitingError(mock)
 	expectIssueQuery1(mock)
 	expectIssueQuery2(mock)
@@ -83,6 +84,7 @@ func setupExpectations(t *testing.T, mock *mocks.Client) {
 	// The second pass over PRs: return empty so this fixture remains a
 	// pure-issue scenario. PR import is exercised in dedicated PR tests.
 	expectEmptyPullRequestQuery(mock)
+	expectEmptyReleasesQuery(mock)
 	expectUserQuery(t, mock)
 }
 

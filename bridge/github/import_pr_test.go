@@ -105,8 +105,10 @@ func TestGithubPRReviewImport(t *testing.T) {
 }
 
 func setupPRReviewExpectations(t *testing.T, mock *mocks.Client) {
+	expectRepoMetaQuery(mock)
 	expectEmptyIssueQuery(mock)
 	expectPullRequestQueryWithReview(mock)
+	expectEmptyReleasesQuery(mock)
 	expectUserQuery(t, mock)
 }
 
@@ -143,7 +145,9 @@ func TestGithubPRReviewCommentsPagination(t *testing.T) {
 }
 
 func setupPRReviewPaginationExpectations(t *testing.T, mock *mocks.Client) {
+	expectRepoMetaQuery(mock)
 	expectEmptyIssueQuery(mock)
+	expectEmptyReleasesQuery(mock)
 	expectUserQuery(t, mock)
 
 	mock.On("Query", m.Anything, m.AnythingOfType("*github.prTimelineQuery"), m.Anything).Return(nil).Run(
@@ -293,14 +297,38 @@ func expectPullRequestQueryWithReview(mock *mocks.Client) {
 }
 
 func setupPRExpectations(t *testing.T, mock *mocks.Client) {
+	expectRepoMetaQuery(mock)
 	// No issues — the first pass returns nothing so we go straight to PRs.
 	expectEmptyIssueQuery(mock)
 	expectPullRequestQuery(mock)
+	expectEmptyReleasesQuery(mock)
 	expectUserQuery(t, mock)
 }
 
 func expectEmptyIssueQuery(mock *mocks.Client) {
 	mock.On("Query", m.Anything, m.AnythingOfType("*github.issueQuery"), m.Anything).Return(nil).Run(
+		func(args m.Arguments) {
+			// empty
+		},
+	)
+}
+
+// expectRepoMetaQuery satisfies the syncRepoMeta preflight call made at the
+// start of every ImportAll. Tests that don't care about repo metadata call
+// this to prevent "unexpected call" panics.
+func expectRepoMetaQuery(mock *mocks.Client) {
+	mock.On("Query", m.Anything, m.AnythingOfType("*github.repoMetaQuery"), m.Anything).Return(nil).Run(
+		func(args m.Arguments) {
+			// empty — IsArchived defaults to false
+		},
+	).Maybe()
+}
+
+// expectEmptyReleasesQuery satisfies fillImportEvents' third (releases)
+// pass with an empty connection so issue/PR-focused tests don't have to
+// know about release imports.
+func expectEmptyReleasesQuery(mock *mocks.Client) {
+	mock.On("Query", m.Anything, m.AnythingOfType("*github.releasesQuery"), m.Anything).Return(nil).Run(
 		func(args m.Arguments) {
 			// empty
 		},

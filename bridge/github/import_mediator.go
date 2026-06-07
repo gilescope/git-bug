@@ -45,6 +45,8 @@ const (
 	NumTimelineItems  = 100
 	NumCommentEdits   = 100
 	NumReviewComments = 50
+	NumReleases       = 50
+	NumReleaseAssets  = 100
 
 	ChanCapacity = 128
 )
@@ -164,6 +166,74 @@ prPages:
 		}
 		prs, hasPRs = mm.queryPullRequest(ctx, prs.PageInfo.EndCursor)
 	}
+
+	// Third pass: releases. GitHub's release API only orders by CREATED_AT,
+	// so we can't break early when we see one older than `since` — edits
+	// to old releases change updated_at but not created_at. We walk the
+	// whole connection on every sync and let ensureRelease dedupe by
+	// node id; once mirrored, the inner check is a cache lookup not a
+	// network call. Repos with thousands of releases will want a smarter
+	// cursor strategy later.
+	releases, hasReleases := mm.queryReleases(ctx, initialCursor)
+	for hasReleases {
+		for _, node := range releases.Nodes {
+			select {
+			case <-ctx.Done():
+				return
+			case mm.importEvents <- ReleaseEvent{release: node}:
+			}
+		}
+		if !releases.PageInfo.HasNextPage {
+			break
+		}
+		releases, hasReleases = mm.queryReleases(ctx, releases.PageInfo.EndCursor)
+	}
+}
+
+func (mm *importMediator) queryReleases(ctx context.Context, cursor githubv4.String) (*releaseConnection, bool) {
+	vars := varmap{
+		"owner":         githubv4.String(mm.owner),
+		"name":          githubv4.String(mm.project),
+		"releasesFirst": githubv4.Int(NumReleases),
+		"assetFirst":    githubv4.Int(NumReleaseAssets),
+	}
+	if cursor == "" {
+		vars["releasesAfter"] = (*githubv4.String)(nil)
+	} else {
+		vars["releasesAfter"] = cursor
+	}
+	query := releasesQuery{}
+	if err := mm.gh.queryImport(ctx, &query, vars, mm.importEvents); err != nil {
+		mm.err = err
+		return nil, false
+	}
+	noteRateLimit("releases", mm.owner, mm.project, query.RateLimit)
+	connection := &query.Repository.Releases
+	if len(connection.Nodes) <= 0 {
+		return nil, false
+	}
+	return connection, true
+}
+
+// QueryReleaseAssets fetches additional asset pages for a release whose
+// inline asset list was truncated. Returns (nodes, nextCursor, hasNext).
+func (mm *importMediator) QueryReleaseAssets(ctx context.Context, releaseId githubv4.ID, cursor githubv4.String) ([]releaseAssetNode, githubv4.String, bool) {
+	vars := varmap{
+		"gqlNodeId":  releaseId,
+		"assetFirst": githubv4.Int(NumReleaseAssets),
+	}
+	if cursor == "" {
+		vars["assetAfter"] = (*githubv4.String)(nil)
+	} else {
+		vars["assetAfter"] = cursor
+	}
+	query := releaseAssetsQuery{}
+	if err := mm.gh.queryImport(ctx, &query, vars, mm.importEvents); err != nil {
+		mm.err = err
+		return nil, "", false
+	}
+	c := query.Node.Release.ReleaseAssets
+	return c.Nodes, c.PageInfo.EndCursor, c.PageInfo.HasNextPage
 }
 
 func (mm *importMediator) queryPullRequest(ctx context.Context, cursor githubv4.String) (*pullRequestConnection, bool) {
