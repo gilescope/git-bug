@@ -1,6 +1,6 @@
 import makeStyles from '@mui/styles/makeStyles';
-import { useMemo, useState, useCallback } from 'react';
-import { useLocation, Link } from 'react-router';
+import { useMemo, useState, useCallback, useEffect } from 'react';
+import { useSearchParams, Link } from 'react-router';
 
 import { useSearchAllQuery } from './SearchQuery.generated';
 
@@ -290,8 +290,8 @@ interface SelectedBug {
 
 export default function SearchPage() {
   const classes = useStyles();
-  const location = useLocation();
-  const raw = new URLSearchParams(location.search).get('q') ?? '';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const raw = searchParams.get('q') ?? '';
   const [selected, setSelected] = useState<SelectedBug | null>(null);
   const [approveState, setApproveState] = useState<'idle'|'pending'|'done'|'error'>('idle');
   const [approveMsg, setApproveMsg] = useState('');
@@ -377,6 +377,42 @@ export default function SearchPage() {
 
   const serverQuery = scope.rest || 'status:open status:draft';
 
+  // Restore selection from URL params once data arrives.
+  const selectedId = searchParams.get('id');
+  const selectedRepo = searchParams.get('repo');
+  useEffect(() => {
+    if (!selectedId || !selectedRepo || selected) return;
+    for (const repo of matched) {
+      if (repo.name !== selectedRepo) continue;
+      for (const bug of repo.allBugs.nodes) {
+        if (bug.id === selectedId) {
+          setSelected({
+            repo: repo.name!,
+            id: bug.id,
+            url: `/r/${encodeURIComponent(repo.name!)}/bug/${bug.id}`,
+            kind: bug.kind,
+            originUrl: bug.originUrl ?? '',
+          });
+          return;
+        }
+      }
+    }
+  }, [matched, selectedId, selectedRepo, selected]);
+
+  const selectBug = useCallback((repoName: string, bugId: string, bugKind: string, bugOriginUrl: string) => {
+    const bugUrl = `/r/${encodeURIComponent(repoName)}/bug/${bugId}`;
+    setSelected({ repo: repoName, id: bugId, url: bugUrl, kind: bugKind, originUrl: bugOriginUrl });
+    setApproveState('idle'); setApproveMsg('');
+    setUpdateState('idle'); setUpdateMsg(''); setResolveCmd('');
+    // Reflect selection in URL so refresh restores it.
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('id', bugId);
+      next.set('repo', repoName);
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+
   return (
     <div className={classes.root}>
       {/* ── LEFT: results list (tilted rightward) ── */}
@@ -432,9 +468,7 @@ export default function SearchPage() {
                     className={`${classes.row}${isSelected ? ` ${classes.rowSelected}` : ''}`}
                     onClick={(e) => {
                       e.preventDefault();
-                      setSelected({ repo: repo.name!, id: bug.id, url: bugUrl, kind: bug.kind, originUrl: bug.originUrl ?? '' });
-                      setApproveState('idle'); setApproveMsg('');
-                      setUpdateState('idle'); setUpdateMsg(''); setResolveCmd('');
+                      selectBug(repo.name!, bug.id, bug.kind, bug.originUrl ?? '');
                     }}
                   >
                     <span className={classes.kindBadge}>{bug.kind}</span>

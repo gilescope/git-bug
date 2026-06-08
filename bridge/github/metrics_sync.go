@@ -164,9 +164,12 @@ func backfillByTime(ctx context.Context, client *http.Client, repo *cache.RepoCa
 	return nil
 }
 
-// lookupToken is the same auth dance as checks.go / projects_sync.go —
-// find the token stored under the bridge config's default login.
+// lookupToken returns a live GitHub token. It prefers the local gh CLI
+// (handles refresh/rotation) and falls back to the keyring credential.
 func lookupToken(repo *cache.RepoCache, login string) (*auth.Token, error) {
+	if tok, err := ghAuthToken(login); err == nil {
+		return tok, nil
+	}
 	creds, err := auth.List(repo,
 		auth.WithTarget(target),
 		auth.WithKind(auth.KindToken),

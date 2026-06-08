@@ -106,19 +106,26 @@ func FetchCheckStatus(ctx context.Context, repo *cache.RepoCache, sha string) (*
 		return nil, nil // no github bridge — no check status
 	}
 
-	creds, err := auth.List(repo,
-		auth.WithTarget(target),
-		auth.WithKind(auth.KindToken),
-		auth.WithMeta(auth.MetaKeyLogin, cfg.login),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("find github token: %w", err)
-	}
-	if len(creds) == 0 {
-		return nil, ErrMissingIdentityToken
+	// Prefer gh CLI — handles refresh/rotation automatically.
+	var tok *auth.Token
+	if t, err := ghAuthToken(cfg.login); err == nil {
+		tok = t
+	} else {
+		creds, err := auth.List(repo,
+			auth.WithTarget(target),
+			auth.WithKind(auth.KindToken),
+			auth.WithMeta(auth.MetaKeyLogin, cfg.login),
+		)
+		if err != nil {
+			return nil, fmt.Errorf("find github token: %w", err)
+		}
+		if len(creds) == 0 {
+			return nil, ErrMissingIdentityToken
+		}
+		tok = creds[0].(*auth.Token)
 	}
 
-	client := buildClient(creds[0].(*auth.Token))
+	client := buildClient(tok)
 
 	var q checkStatusQuery
 	vars := map[string]interface{}{

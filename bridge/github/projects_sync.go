@@ -10,7 +10,6 @@ import (
 
 	"github.com/shurcooL/githubv4"
 
-	"github.com/git-bug/git-bug/bridge/core/auth"
 	"github.com/git-bug/git-bug/cache"
 )
 
@@ -96,19 +95,12 @@ func SyncProjects(ctx context.Context, repo *cache.RepoCache, repoPath string) (
 		return nil, nil
 	}
 
-	creds, err := auth.List(repo,
-		auth.WithTarget(target),
-		auth.WithKind(auth.KindToken),
-		auth.WithMeta(auth.MetaKeyLogin, cfg.login),
-	)
+	tok, err := lookupToken(repo, cfg.login)
 	if err != nil {
-		return nil, fmt.Errorf("find github token: %w", err)
-	}
-	if len(creds) == 0 {
-		return nil, ErrMissingIdentityToken
+		return nil, err
 	}
 
-	client := buildClient(creds[0].(*auth.Token))
+	client := buildClient(tok)
 
 	snap, err := fetchProjectsForOwner(ctx, client, cfg.owner, cfg.project)
 	if err != nil {
