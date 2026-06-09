@@ -320,6 +320,20 @@ export default function SearchPage() {
   const raw = searchParams.get('q') ?? '';
   const [selected, setSelected] = useState<SelectedBug | null>(null);
 
+  // Mirror mode: every selection navigates a named companion browser tab so
+  // the search page and GitHub page can sit side-by-side. window.open with a
+  // fixed name reuses the existing tab rather than opening a new one each time.
+  const [mirrorMode, setMirrorModeState] = useState(
+    () => localStorage.getItem('search.mirrorMode') === 'true'
+  );
+  const setMirrorMode = useCallback((on: boolean) => {
+    localStorage.setItem('search.mirrorMode', String(on));
+    setMirrorModeState(on);
+  }, []);
+  const openCompanion = useCallback((url: string) => {
+    if (url) window.open(url, 'git-bug-github');
+  }, []);
+
   const [approveState, setApproveState] = useState<'idle'|'pending'|'done'|'error'>('idle');
   const [approveMsg, setApproveMsg] = useState('');
   const [updateState, setUpdateState] = useState<'idle'|'pending'|'done'|'conflict'|'error'>('idle');
@@ -431,14 +445,14 @@ export default function SearchPage() {
     setSelected({ repo: repoName, id: bugId, url: bugUrl, kind: bugKind, originUrl: bugOriginUrl });
     setApproveState('idle'); setApproveMsg('');
     setUpdateState('idle'); setUpdateMsg(''); setResolveCmd('');
-    // Reflect selection in URL so refresh restores it.
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('id', bugId);
       next.set('repo', repoName);
       return next;
     }, { replace: true });
-  }, [setSearchParams]);
+    if (mirrorMode && bugOriginUrl) openCompanion(bugOriginUrl);
+  }, [setSearchParams, mirrorMode, openCompanion]);
 
   return (
     <div className={classes.root}>
@@ -525,9 +539,20 @@ export default function SearchPage() {
                     rel="noopener noreferrer"
                     className={classes.viewTab}
                     style={{ textDecoration: 'none' }}
+                    onClick={(e) => { e.preventDefault(); openCompanion(selected.originUrl); }}
                   >
                     ⎆ GitHub ↗
                   </a>
+                )}
+                {selected.originUrl && (
+                  <button
+                    className={`${classes.viewTab}${mirrorMode ? ` ${classes.viewTabActive}` : ''}`}
+                    title={mirrorMode ? 'Mirror mode on — selections drive the companion tab' : 'Enable mirror mode'}
+                    onClick={() => setMirrorMode(!mirrorMode)}
+                    style={{ cursor: 'pointer', marginLeft: 'auto' }}
+                  >
+                    ⇄ mirror
+                  </button>
                 )}
               </div>
               {selected.kind === 'PR' && selected.originUrl && (
