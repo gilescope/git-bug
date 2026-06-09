@@ -166,7 +166,7 @@ const useStyles = makeStyles((theme) => ({
     flexShrink: 0,
     display: 'flex',
     alignItems: 'center',
-    gap: 2,
+    gap: 4,
     padding: theme.spacing(0.4, 1),
     borderBottom: `1px solid ${theme.palette.divider}`,
     background: theme.palette.background.default,
@@ -177,13 +177,11 @@ const useStyles = makeStyles((theme) => ({
     fontSize: '0.72rem',
     letterSpacing: '0.05em',
     fontFamily: 'inherit',
-    cursor: 'pointer',
     border: `1px solid transparent`,
     color: theme.palette.text.disabled,
     background: 'transparent',
-    transition: 'all 0.12s',
-    '&:hover:not(:disabled)': { color: theme.palette.text.primary },
-    '&:disabled': { opacity: 0.3, cursor: 'default' },
+    transition: 'color 0.12s',
+    '&:hover': { color: theme.palette.text.primary },
   },
   viewTabActive: {
     border: `1px solid ${theme.palette.primary.main}`,
@@ -321,15 +319,6 @@ export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const raw = searchParams.get('q') ?? '';
   const [selected, setSelected] = useState<SelectedBug | null>(null);
-
-  type ViewMode = 'local' | 'github';
-  const [viewMode, setViewModeState] = useState<ViewMode>(
-    () => (localStorage.getItem('search.viewMode') as ViewMode | null) ?? 'local'
-  );
-  const setViewMode = useCallback((m: ViewMode) => {
-    localStorage.setItem('search.viewMode', m);
-    setViewModeState(m);
-  }, []);
 
   const [approveState, setApproveState] = useState<'idle'|'pending'|'done'|'error'>('idle');
   const [approveMsg, setApproveMsg] = useState('');
@@ -526,21 +515,20 @@ export default function SearchPage() {
         <div className={classes.rightPanel}>
           {selected ? (
             <>
-              {/* ── view-mode tab strip ── */}
+              {/* ── panel header ── */}
               <div className={classes.viewBar}>
-                <button
-                  className={`${classes.viewTab}${viewMode === 'local' ? ` ${classes.viewTabActive}` : ''}`}
-                  onClick={() => setViewMode('local')}
-                >
-                  ▣ Details
-                </button>
-                <button
-                  className={`${classes.viewTab}${viewMode === 'github' ? ` ${classes.viewTabActive}` : ''}`}
-                  disabled={!selected.originUrl}
-                  onClick={() => setViewMode('github')}
-                >
-                  ⎆ GitHub
-                </button>
+                <span className={`${classes.viewTab} ${classes.viewTabActive}`}>▣ Details</span>
+                {selected.originUrl && (
+                  <a
+                    href={selected.originUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={classes.viewTab}
+                    style={{ textDecoration: 'none' }}
+                  >
+                    ⎆ GitHub ↗
+                  </a>
+                )}
               </div>
               {selected.kind === 'PR' && selected.originUrl && (
                 <div className={classes.prToolbar}>
@@ -585,8 +573,8 @@ export default function SearchPage() {
                 </div>
               )}
               <iframe
-                key={selected.id + viewMode}
-                src={viewMode === 'github' && selected.originUrl ? selected.originUrl : selected.url}
+                key={selected.id}
+                src={selected.url}
                 className={classes.iframe}
                 title="bug detail"
               />
