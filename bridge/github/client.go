@@ -129,9 +129,14 @@ func (c *rateLimitHandlerClient) callAPIDealWithLimit(ctx context.Context, apiCa
 	if err == nil {
 		return nil
 	}
-	// matching the error string
-	if strings.Contains(err.Error(), "API rate limit exceeded") ||
-		strings.Contains(err.Error(), "was submitted too quickly") {
+	// matching the error string — GitHub returns several rate-limit variants:
+	// "API rate limit exceeded for ..."         (primary GraphQL limit)
+	// "API rate limit already exceeded for ..." (same limit, different phrasing)
+	// "was submitted too quickly"               (secondary / per-connection limit)
+	errMsg := err.Error()
+	if strings.Contains(errMsg, "API rate limit exceeded") ||
+		strings.Contains(errMsg, "rate limit already exceeded") ||
+		strings.Contains(errMsg, "was submitted too quickly") {
 		// a rate limit error
 		qctx, cancel = context.WithTimeout(ctx, defaultTimeout)
 		defer cancel()

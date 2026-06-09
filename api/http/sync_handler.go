@@ -247,7 +247,10 @@ func (h *SyncHandler) startBackfill(w http.ResponseWriter, repoName string, days
 func (h *SyncHandler) tryStartBulk(ctx context.Context) bool {
 	// Rate-limit gate: skip when budget is near-empty to prevent a storm of
 	// failing GraphQL calls that would burn retries against an empty quota.
-	if _, remaining, limit, resetAt := github.LastRateLimit(); limit > 0 && remaining < minBudgetThreshold {
+	// Check resetAt: once the hourly window has rolled over, the stale
+	// in-memory budget no longer reflects reality — allow the sync through so
+	// the first live query refreshes LastRateLimit with the new window.
+	if _, remaining, limit, resetAt := github.LastRateLimit(); limit > 0 && remaining < minBudgetThreshold && time.Now().Before(resetAt) {
 		log.Printf("sync: rate-limit gate — %d/%d points remaining, resets %s; skipping cycle",
 			remaining, limit, resetAt.Format(time.RFC3339))
 		return false
