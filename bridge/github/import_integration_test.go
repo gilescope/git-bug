@@ -22,7 +22,6 @@ import (
 // using testify/mock and mockery
 
 var userName = githubv4.String("marcus")
-var userEmail = githubv4.String("marcus@rom.com")
 var unedited = githubv4.String("unedited")
 var edited = githubv4.String("edited")
 
@@ -118,8 +117,7 @@ func expectIssueQuery1(mock *mocks.Client) {
 							Author: &actor{
 								Typename: "User",
 								User: userActor{
-									Name:  &userName,
-									Email: userEmail,
+									Name: &userName,
 								},
 							},
 						},
@@ -144,8 +142,7 @@ func expectIssueQuery1(mock *mocks.Client) {
 							Author: &actor{
 								Typename: "User",
 								User: userActor{
-									Name:  &userName,
-									Email: userEmail,
+									Name: &userName,
 								},
 							},
 						},
@@ -184,8 +181,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 							Author: &actor{
 								Typename: "User",
 								User: userActor{
-									Name:  &userName,
-									Email: userEmail,
+									Name: &userName,
 								},
 							},
 						},
@@ -211,8 +207,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 										Author: &actor{
 											Typename: "User",
 											User: userActor{
-												Name:  &userName,
-												Email: userEmail,
+												Name: &userName,
 											},
 										},
 									},
@@ -235,8 +230,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 										Author: &actor{
 											Typename: "User",
 											User: userActor{
-												Name:  &userName,
-												Email: userEmail,
+												Name: &userName,
 											},
 										},
 									},
@@ -259,8 +253,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 										Actor: &actor{
 											Typename: "User",
 											User: userActor{
-												Name:  &userName,
-												Email: userEmail,
+												Name: &userName,
 											},
 										},
 									},
@@ -277,8 +270,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 										Actor: &actor{
 											Typename: "User",
 											User: userActor{
-												Name:  &userName,
-												Email: userEmail,
+												Name: &userName,
 											},
 										},
 									},
@@ -296,8 +288,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 							Author: &actor{
 								Typename: "User",
 								User: userActor{
-									Name:  &userName,
-									Email: userEmail,
+									Name: &userName,
 								},
 							},
 						},
@@ -320,8 +311,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 								Editor: &actor{
 									Typename: "User",
 									User: userActor{
-										Name:  &userName,
-										Email: userEmail,
+										Name: &userName,
 									},
 								},
 								Diff: &edited,
@@ -331,8 +321,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 								Editor: &actor{
 									Typename: "User",
 									User: userActor{
-										Name:  &userName,
-										Email: userEmail,
+										Name: &userName,
 									},
 								},
 								// Github is weird: whenever an issue has issue edits, then the first item

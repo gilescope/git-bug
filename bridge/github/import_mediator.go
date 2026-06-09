@@ -71,17 +71,22 @@ type importMediator struct {
 	// immediately followed by their comment edits.
 	importEvents chan ImportEvent
 
+	// releasesOnly runs just the release pass, skipping issues and PRs. Used by
+	// the standalone, separately-gated SyncReleases path.
+	releasesOnly bool
+
 	// Sticky error
 	err error
 }
 
-func NewImportMediator(ctx context.Context, client *rateLimitHandlerClient, owner, project string, since time.Time) *importMediator {
+func NewImportMediator(ctx context.Context, client *rateLimitHandlerClient, owner, project string, since time.Time, releasesOnly bool) *importMediator {
 	mm := importMediator{
 		gh:           client,
 		owner:        owner,
 		project:      project,
 		since:        since,
 		importEvents: make(chan ImportEvent, ChanCapacity),
+		releasesOnly: releasesOnly,
 		err:          nil,
 	}
 
@@ -118,6 +123,12 @@ func (mm *importMediator) User(ctx context.Context, loginName string) (*user, er
 }
 
 func (mm *importMediator) fillImportEvents(ctx context.Context) {
+	// Releases are gated separately (zero-quota tag diff) and imported via the
+	// standalone releasesOnly mode; the normal import does issues + PRs only.
+	if mm.releasesOnly {
+		mm.fillReleaseEvents(ctx)
+		return
+	}
 	initialCursor := githubv4.String("")
 	issues, hasIssues := mm.queryIssue(ctx, initialCursor)
 	for hasIssues {
@@ -166,15 +177,19 @@ prPages:
 		}
 		prs, hasPRs = mm.queryPullRequest(ctx, prs.PageInfo.EndCursor)
 	}
+}
 
-	// Third pass: releases. GitHub's release API only orders by CREATED_AT,
-	// so we can't break early when we see one older than `since` — edits
-	// to old releases change updated_at but not created_at. We walk the
-	// whole connection on every sync and let ensureRelease dedupe by
-	// node id; once mirrored, the inner check is a cache lookup not a
-	// network call. Repos with thousands of releases will want a smarter
-	// cursor strategy later.
-	releases, hasReleases := mm.queryReleases(ctx, initialCursor)
+// fillReleaseEvents walks the repository's releases, emitting one ReleaseEvent
+// per release. Split out from the issue/PR passes so it can run standalone via
+// the releasesOnly mode — release sync is gated separately (zero-quota tag
+// diff) rather than running on every import.
+//
+// GitHub's release API only orders by CREATED_AT, so we can't break early when
+// we see one older than `since` — edits to old releases change updated_at but
+// not created_at. We walk the whole connection and let ensureRelease dedupe by
+// node id; once mirrored, the inner check is a cache lookup not a network call.
+func (mm *importMediator) fillReleaseEvents(ctx context.Context) {
+	releases, hasReleases := mm.queryReleases(ctx, githubv4.String(""))
 	for hasReleases {
 		for _, node := range releases.Nodes {
 			select {
@@ -583,7 +598,7 @@ func newPRVars(owner, project string) varmap {
 		"issueFirst":         githubv4.Int(NumIssues),
 		"issueAfter":         (*githubv4.String)(nil),
 		"issueEditLast":      githubv4.Int(NumIssueEdits),
-		"issueEditBefore":   (*githubv4.String)(nil),
+		"issueEditBefore":    (*githubv4.String)(nil),
 		"timelineFirst":      githubv4.Int(NumTimelineItems),
 		"timelineAfter":      (*githubv4.String)(nil),
 		"commentEditLast":    githubv4.Int(NumCommentEdits),

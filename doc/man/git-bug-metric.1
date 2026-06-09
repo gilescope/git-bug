@@ -1,0 +1,30 @@
+.nh
+.TH "GIT-BUG" "1" "Apr 2019" "Generated from git-bug's source code" ""
+
+.SH NAME
+git-bug-metric - List metric series
+
+
+.SH SYNOPSIS
+\fBgit-bug metric [flags]\fP
+
+
+.SH DESCRIPTION
+List locally known metric series. Each series is a (name, labels) pair with a time-series of values attached.
+
+
+.SH OPTIONS
+\fB-m\fP, \fB--match\fP=""
+	Substring match against the canonical label key name{k=v,...}
+
+.PP
+\fB-f\fP, \fB--format\fP="default"
+	Output format: default, json, id
+
+.PP
+\fB-h\fP, \fB--help\fP[=false]
+	help for metric
+
+
+.SH SEE ALSO
+\fBgit-bug(1)\fP, \fBgit-bug-metric-record(1)\fP, \fBgit-bug-metric-retire(1)\fP, \fBgit-bug-metric-show(1)\fP

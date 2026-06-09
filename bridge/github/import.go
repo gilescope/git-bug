@@ -27,6 +27,10 @@ type githubImporter struct {
 	// mediator to access the Github API
 	mediator *importMediator
 
+	// releasesOnly imports only releases (skips issues/PRs and repo metadata).
+	// Set by the standalone, separately-gated SyncReleases path.
+	releasesOnly bool
+
 	// send only channel
 	out chan<- core.ImportResult
 }
@@ -61,7 +65,7 @@ func (gi *githubImporter) Init(_ context.Context, repo *cache.RepoCache, conf co
 // ImportAll iterate over all the configured repository issues and ensure the creation of the
 // missing issues / timeline items / edits / label events ...
 func (gi *githubImporter) ImportAll(ctx context.Context, repo *cache.RepoCache, since time.Time) (<-chan core.ImportResult, error) {
-	gi.mediator = NewImportMediator(ctx, gi.client, gi.conf[confKeyOwner], gi.conf[confKeyProject], since)
+	gi.mediator = NewImportMediator(ctx, gi.client, gi.conf[confKeyOwner], gi.conf[confKeyProject], since, gi.releasesOnly)
 	out := make(chan core.ImportResult)
 	gi.out = out
 
@@ -70,8 +74,11 @@ func (gi *githubImporter) ImportAll(ctx context.Context, repo *cache.RepoCache, 
 
 		// Fetch and cache repo-level metadata (archived flag) before the main loop.
 		// Non-fatal: a failure here just means the cached flag stays stale.
-		if err := gi.syncRepoMeta(ctx, repo); err != nil {
-			out <- core.NewImportError(fmt.Errorf("repo metadata: %v", err), "")
+		// Skipped in releasesOnly mode — releases don't need the archived flag.
+		if !gi.releasesOnly {
+			if err := gi.syncRepoMeta(ctx, repo); err != nil {
+				out <- core.NewImportError(fmt.Errorf("repo metadata: %v", err), "")
+			}
 		}
 
 		var currBug *cache.BugCache
@@ -894,22 +901,19 @@ func (gi *githubImporter) ensurePerson(ctx context.Context, repo *cache.RepoCach
 		return nil, err
 	}
 
-	// importing a new identity
+	// importing a new identity. Email is intentionally not imported — the
+	// GraphQL email field needs a broader token scope (user:email/read:user)
+	// than we grant; see userActor. Identities are created email-less.
 	var name string
-	var email string
 
 	switch actor.Typename {
 	case "User":
 		if actor.User.Name != nil {
 			name = string(*(actor.User.Name))
 		}
-		email = string(actor.User.Email)
 	case "Organization":
 		if actor.Organization.Name != nil {
 			name = string(*(actor.Organization.Name))
-		}
-		if actor.Organization.Email != nil {
-			email = string(*(actor.Organization.Email))
 		}
 	case "Bot":
 	}
@@ -921,7 +925,7 @@ func (gi *githubImporter) ensurePerson(ctx context.Context, repo *cache.RepoCach
 
 	i, err = repo.Identities().NewRaw(
 		name,
-		email,
+		"", // email not imported (token scope; see userActor)
 		string(actor.Login),
 		string(actor.AvatarUrl),
 		nil,

@@ -20,13 +20,13 @@ import (
 // SyncHandler exposes a two-method endpoint (GET/POST) that runs
 // `git-bug bridge pull` across registered repositories.
 //
-//   POST /sync                — start a bulk sync of every repo. 409 if
-//                                 one is already running.
-//   POST /sync?repo=<name>    — start an ad-hoc sync of just <name>. Runs
-//                                 independently of any in-flight bulk run
-//                                 and returns 409 only if THAT specific
-//                                 repo is already being synced.
-//   GET  /sync                — return the current status as JSON.
+//	POST /sync                — start a bulk sync of every repo. 409 if
+//	                              one is already running.
+//	POST /sync?repo=<name>    — start an ad-hoc sync of just <name>. Runs
+//	                              independently of any in-flight bulk run
+//	                              and returns 409 only if THAT specific
+//	                              repo is already being synced.
+//	GET  /sync                — return the current status as JSON.
 //
 // Sync runs are background goroutines; the HTTP response returns
 // immediately. The UI polls GET.
@@ -38,10 +38,13 @@ const (
 	// syncs. Prevents back-to-back runs when a sync itself takes longer than
 	// the ticker period.
 	minSyncInterval = 20 * time.Minute
-	// minBudgetThreshold is the minimum GitHub GraphQL rate-limit budget
-	// required to start a bulk sync. 300 is conservative — enough for ~150
-	// repos × 2 calls/repo on a quiet catchup cycle.
-	minBudgetThreshold = 300
+	// budgetReserve is the GraphQL rate-limit floor the sync keeps free for the
+	// user. The bridge shares the user's `gh` token (one 5000/hr pool), so a
+	// runaway sync would starve interactive `gh`. Enforced two ways: a bulk
+	// cycle won't START below it, and a running cycle STOPS importing once the
+	// remaining budget drops to it — so ~budgetReserve points always survive for
+	// the human. Zero-quota work (git fetch/infer) keeps running regardless.
+	budgetReserve = 500
 )
 
 type SyncHandler struct {
@@ -90,6 +93,13 @@ type SyncStatus struct {
 	InitialSyncs  int `json:"initialSyncs"`
 	CatchupSyncs  int `json:"catchupSyncs"`
 	NoBridgeRepos int `json:"noBridgeRepos"`
+	// Activity-tier breakdown of catchup repos, set during the zero-quota
+	// local pass. SkippedByTier counts warm/cold repos not yet due for a
+	// GraphQL import this cycle (they synced their PR status locally only).
+	HotRepos      int `json:"hotRepos"`
+	WarmRepos     int `json:"warmRepos"`
+	ColdRepos     int `json:"coldRepos"`
+	SkippedByTier int `json:"skippedByTier"`
 	// Last observed GitHub GraphQL rate-limit state (populated by the
 	// github bridge whenever it issues a top-level query). Useful for the
 	// UI to warn before clicking "Sync all" when the budget is low.
@@ -250,7 +260,7 @@ func (h *SyncHandler) tryStartBulk(ctx context.Context) bool {
 	// Check resetAt: once the hourly window has rolled over, the stale
 	// in-memory budget no longer reflects reality — allow the sync through so
 	// the first live query refreshes LastRateLimit with the new window.
-	if _, remaining, limit, resetAt := github.LastRateLimit(); limit > 0 && remaining < minBudgetThreshold && time.Now().Before(resetAt) {
+	if _, remaining, limit, resetAt := github.LastRateLimit(); limit > 0 && remaining < budgetReserve && time.Now().Before(resetAt) {
 		log.Printf("sync: rate-limit gate — %d/%d points remaining, resets %s; skipping cycle",
 			remaining, limit, resetAt.Format(time.RFC3339))
 		return false
@@ -350,7 +360,7 @@ func (h *SyncHandler) startAdhoc(w http.ResponseWriter, repoName string) {
 	h.mu.Unlock()
 
 	go func() {
-		bugs, ids, err := syncOneRepo(ctx, rc, h.repoPath[repoName])
+		bugs, ids, err := syncOneRepo(ctx, rc, h.repoPath[repoName], true)
 		h.mu.Lock()
 		delete(h.adhoc, repoName)
 		h.bulk.ImportedBugs += bugs
@@ -370,8 +380,20 @@ func (h *SyncHandler) startAdhoc(w http.ResponseWriter, repoName string) {
 }
 
 func (h *SyncHandler) run(ctx context.Context, repos []*cache.RepoCache) {
-	// Deterministic order by name so the UI shows a predictable progression.
-	sort.Slice(repos, func(i, j int) bool { return repos[i].Name() < repos[j].Name() })
+	// Snapshot the GraphQL budget so we can report points spent this cycle.
+	// LastRateLimit reflects the previous query, so it's an approximate baseline.
+	_, startBudget, _, _ := github.LastRateLimit()
+	cycleStart := time.Now()
+
+	// Order least-recently-checked first (never-checked sorts first), tie-broken
+	// by name for determinism. This rotates the fleet: if the rate-limit budget
+	// runs out partway through a cycle, the next cycle resumes with the repos we
+	// didn't reach rather than always restarting at the alphabetical front.
+	sort.Slice(repos, func(i, j int) bool {
+		return github.LessByCheckThenName(
+			github.LastCheckedAt(repos[i]), github.LastCheckedAt(repos[j]),
+			repos[i].Name(), repos[j].Name())
+	})
 
 	// Partition up-front so the two pools don't need to classify on the
 	// hot path. noBridge repos are trivial no-ops — count them as Done
@@ -390,9 +412,25 @@ func (h *SyncHandler) run(ctx context.Context, repos []*cache.RepoCache) {
 		}
 	}
 
-	// Batch-check catchup repos for upstream activity before spinning up
-	// per-repo workers. A single aliased GraphQL request covers up to 20
-	// repos; repos with updatedAt ≤ lastImportTime are skipped entirely,
+	// Tier gate (zero GitHub quota). Refresh refs over the git protocol, infer
+	// closed/merged PRs from local branch state, and classify each catchup repo
+	// by the newest of its branch commits and stored issue/PR edits. Only repos
+	// *due* for their tier's import period proceed to the quota-costing GraphQL
+	// path; the rest still got their free local PR-status update above and will
+	// sync on a later cycle. Active repos thus get the lion's share of budget.
+	if len(catchup) > 0 {
+		due, stats := github.SelectActiveRepos(ctx, catchup, h.repoPath, time.Now())
+		h.mu.Lock()
+		h.bulk.Done += len(catchup) - len(due)
+		h.bulk.HotRepos, h.bulk.WarmRepos, h.bulk.ColdRepos = stats.Hot, stats.Warm, stats.Cold
+		h.bulk.SkippedByTier = stats.SkippedByTier
+		h.mu.Unlock()
+		catchup = due
+	}
+
+	// Batch-check the remaining (due) catchup repos for upstream activity
+	// before spinning up per-repo workers. A single aliased GraphQL request
+	// covers up to 20 repos; repos with updatedAt ≤ lastImportTime are skipped,
 	// saving ~2–3 API calls each. On error the full list is used.
 	if len(catchup) > 0 {
 		active := github.FilterByActivity(ctx, catchup)
@@ -410,7 +448,37 @@ func (h *SyncHandler) run(ctx context.Context, repos []*cache.RepoCache) {
 	go func() { defer wg.Done(); h.runPool(ctx, catchup, catchupConcurrency) }()
 	go func() { defer wg.Done(); h.runPool(ctx, initial, initialConcurrency) }()
 	wg.Wait()
+	h.logCycle(startBudget, cycleStart)
 	h.finish()
+}
+
+// logCycle emits a one-line meter of the cycle: repos covered, what was
+// imported, the activity-tier split, error count, and the GraphQL points spent
+// (start budget − end budget). A negative delta means the hourly window reset
+// mid-cycle, so the spend can't be computed — reported as such rather than as a
+// bogus number. This turns "budget should be fine" into an observable trend.
+func (h *SyncHandler) logCycle(startBudget int, cycleStart time.Time) {
+	_, endBudget, _, _ := github.LastRateLimit()
+	h.mu.Lock()
+	b := h.bulk
+	errCount := len(b.Errors)
+	h.mu.Unlock()
+
+	spent := strconv.Itoa(startBudget - endBudget)
+	switch {
+	case startBudget == 0:
+		// LastRateLimit hadn't been populated when the cycle began (e.g. first
+		// cycle after restart) — no valid baseline to diff against.
+		spent = "n/a (no baseline at cycle start)"
+	case endBudget > startBudget:
+		spent = "n/a (budget reset mid-cycle)"
+	}
+	log.Printf("sync cycle done in %s: %d/%d repos · imported %d bugs/%d ids · "+
+		"tiers hot=%d warm=%d cold=%d skipped=%d · errors=%d · graphql %d→%d (spent ~%s)",
+		time.Since(cycleStart).Round(time.Second), b.Done, b.Total,
+		b.ImportedBugs, b.ImportedIdentities,
+		b.HotRepos, b.WarmRepos, b.ColdRepos, b.SkippedByTier,
+		errCount, startBudget, endBudget, spent)
 }
 
 // runPool drains `repos` through `workers` parallel workers. Caller is
@@ -429,8 +497,19 @@ func (h *SyncHandler) runPool(ctx context.Context, repos []*cache.RepoCache, wor
 				if ctx.Err() != nil {
 					return
 				}
+				// Reserve floor: once the shared budget nears budgetReserve, stop
+				// spending so the user's interactive `gh` keeps a working margin.
+				// Skipped repos keep their old lastCheckedAt, so the rotation
+				// processes them first next window. (resetAt guard: a stale
+				// past-window reading shouldn't block — let the next query refresh.)
+				if _, remaining, limit, resetAt := github.LastRateLimit(); limit > 0 && remaining <= budgetReserve && time.Now().Before(resetAt) {
+					h.mu.Lock()
+					h.bulk.Done++
+					h.mu.Unlock()
+					continue
+				}
 				h.markActive(repo.Name(), true)
-				bugs, ids, err := syncOneRepo(ctx, repo, h.repoPath[repo.Name()])
+				bugs, ids, err := syncOneRepo(ctx, repo, h.repoPath[repo.Name()], false)
 				h.markActive(repo.Name(), false)
 
 				h.mu.Lock()
@@ -528,7 +607,16 @@ func classifyRepo(repo *cache.RepoCache) syncKind {
 // cycle. Projects: reads snapshot FetchedAt (projectsSyncInterval = 4h).
 // Metrics: reads persisted config key (MetricsMinInterval = 2h), survives
 // process restarts.
-func syncOneRepo(ctx context.Context, repo *cache.RepoCache, repoPath string) (int, int, error) {
+func syncOneRepo(ctx context.Context, repo *cache.RepoCache, repoPath string, inferPRs bool) (int, int, error) {
+	// Git-local inference: close PRs whose remote branch has been deleted.
+	// Zero API quota — uses git fetch over the git protocol. Runs before the
+	// API import so search results update even when quota is exhausted. The
+	// bulk path skips this (inferPRs=false): SelectActiveRepos already fetched
+	// and inferred for every repo in its zero-quota local pass.
+	if inferPRs && repoPath != "" {
+		github.InferClosedPRs(ctx, repo, repoPath)
+	}
+
 	b, err := bridge.DefaultBridge(repo)
 	if err != nil {
 		return 0, 0, nil
@@ -541,6 +629,7 @@ func syncOneRepo(ctx context.Context, repo *cache.RepoCache, repoPath string) (i
 
 	bugs := 0
 	ids := 0
+	var importErr error
 	for result := range events {
 		switch result.Event {
 		case core.ImportEventBug:
@@ -548,10 +637,22 @@ func syncOneRepo(ctx context.Context, repo *cache.RepoCache, repoPath string) (i
 		case core.ImportEventIdentity:
 			ids++
 		case core.ImportEventError:
-			if result.Err != context.Canceled {
-				return bugs, ids, result.Err
+			if result.Err != context.Canceled && importErr == nil {
+				importErr = result.Err
 			}
 		}
+	}
+
+	// Record the GitHub API contact for tier scheduling and least-recently-
+	// checked rotation — even on a partial failure, since we did reach GitHub.
+	// Distinct from lastImportTime, the success-only data cursor written by the
+	// bridge. We drain the whole event stream (rather than returning on the
+	// first error) so this always runs and the producer goroutine never blocks
+	// on an unread channel.
+	github.MarkChecked(repo)
+
+	if importErr != nil {
+		return bugs, ids, importErr
 	}
 
 	// Projects sync: owner-scoped, best-effort, gated by snapshot FetchedAt.
@@ -566,6 +667,15 @@ func syncOneRepo(ctx context.Context, repo *cache.RepoCache, repoPath string) (i
 	if github.ShouldSyncMetrics(repo) {
 		if merr := github.SyncWorkflowMetrics(ctx, repo, workflowRunsPerSync); merr == nil {
 			_ = github.WriteMetricsSyncTime(repo, time.Now())
+		}
+	}
+
+	// Releases: lifted out of ImportAll (like Projects/Metrics), gated on the
+	// zero-quota tag diff — sync only when ls-remote shows a tag we haven't
+	// imported, or once per backstop to catch release-body edits.
+	if repoPath != "" && github.ShouldSyncReleases(ctx, repo, repoPath) {
+		if rerr := github.SyncReleases(ctx, repo); rerr == nil {
+			github.WriteReleaseSyncTime(repo)
 		}
 	}
 

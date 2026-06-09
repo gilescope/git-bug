@@ -46,6 +46,14 @@ Available git config:
 	The query to open in the web UI bug list
 
 .PP
+\fB--repo\fP=[]
+	Additional repository path to serve (repeatable). The repo name is derived from its parent directory (e.g. /a/b/myorg/myrepo -> myorg/myrepo).
+
+.PP
+\fB--root\fP=""
+	Scan this directory for //.git siblings and register each as a repo. Multi-repo mode forces --read-only.
+
+.PP
 \fB-h\fP, \fB--help\fP[=false]
 	help for webui
 

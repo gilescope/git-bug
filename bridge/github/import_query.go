@@ -224,16 +224,16 @@ type pullRequestNode struct {
 
 type pullRequest struct {
 	authorEvent
-	Title        githubv4.String
-	Number       githubv4.Int
-	Body         githubv4.String
-	Url          githubv4.URI
-	IsDraft      githubv4.Boolean
-	BaseRefName  githubv4.String
-	HeadRefName  githubv4.String
-	HeadRefOid   githubv4.GitObjectID
-	Merged       githubv4.Boolean
-	MergeCommit  *struct {
+	Title       githubv4.String
+	Number      githubv4.Int
+	Body        githubv4.String
+	Url         githubv4.URI
+	IsDraft     githubv4.Boolean
+	BaseRefName githubv4.String
+	HeadRefName githubv4.String
+	HeadRefOid  githubv4.GitObjectID
+	Merged      githubv4.Boolean
+	MergeCommit *struct {
 		Oid githubv4.GitObjectID
 	}
 	Closed    githubv4.Boolean
@@ -295,11 +295,11 @@ type pullRequestReviewCommentConnection struct {
 
 type pullRequestReviewComment struct {
 	authorEvent
-	Body       githubv4.String
-	Path       githubv4.String
-	StartLine  *githubv4.Int
-	Line       githubv4.Int
-	Commit     *struct {
+	Body      githubv4.String
+	Path      githubv4.String
+	StartLine *githubv4.Int
+	Line      githubv4.Int
+	Commit    *struct {
 		Oid githubv4.GitObjectID
 	}
 	ReplyTo *struct {
@@ -379,9 +379,12 @@ type issueComment struct {
 	UserContentEdits userContentEditConnection `graphql:"userContentEdits(last: $commentEditLast, before: $commentEditBefore)"`
 }
 
+// userActor omits email on purpose: the GraphQL `email` field requires the
+// user:email / read:user token scope, which we deliberately don't grant (a
+// read-only mirror doesn't need user emails, and the narrower the token the
+// better). Requesting it made every query fail for tokens without that scope.
 type userActor struct {
-	Name  *githubv4.String
-	Email githubv4.String
+	Name *githubv4.String
 }
 
 // releaseAuthor matches GitHub's Release.author field which is typed as User
@@ -391,7 +394,6 @@ type releaseAuthor struct {
 	Login     githubv4.String
 	AvatarUrl githubv4.String
 	Name      *githubv4.String
-	Email     githubv4.String
 }
 
 // toActor converts a releaseAuthor to an actor so it can be passed to
@@ -405,7 +407,6 @@ func (r *releaseAuthor) toActor() *actor {
 		AvatarUrl: r.AvatarUrl,
 	}
 	a.User.Name = r.Name
-	a.User.Email = r.Email
 	return a
 }
 
@@ -419,8 +420,7 @@ type actor struct {
 	// } `graphql:"... on User"`
 	User         userActor `graphql:"... on User"`
 	Organization struct {
-		Name  *githubv4.String
-		Email *githubv4.String
+		Name *githubv4.String
 	} `graphql:"... on Organization"`
 }
 

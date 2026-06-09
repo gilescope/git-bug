@@ -1,28 +1,22 @@
 package github
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"strings"
+	"sync"
 	"time"
-
-	"github.com/shurcooL/githubv4"
 
 	"github.com/git-bug/git-bug/cache"
 )
 
 const (
-	batchCheckSize   = 20
-	githubGraphQLURL = "https://api.github.com/graphql"
 	// key format matches bridge.go's "git-bug.bridge.%s.lastImportTime" with name "github"
 	bridgeLastImportKey = "git-bug.bridge.github.lastImportTime"
+	// activityCheckConcurrency bounds parallel REST activity checks. Most come
+	// back as free 304s, so this just keeps wall-clock down on a large fleet.
+	activityCheckConcurrency = 16
 )
 
-// batchSpec is the per-repo info needed for a batch activity pre-check.
+// batchSpec is the per-repo info needed for an activity pre-check.
 type batchSpec struct {
 	repo    *cache.RepoCache
 	owner   string
@@ -33,11 +27,12 @@ type batchSpec struct {
 
 // FilterByActivity filters repos to those that have upstream activity since
 // their lastImportTime. Repos with no GitHub bridge or with a zero
-// lastImportTime (initial sync) are always returned. On any network/auth
-// error the full list is returned — conservative: never silently skip.
+// lastImportTime (initial sync) are always returned. On any per-repo error the
+// repo is included — conservative: never silently skip.
 //
-// Up to batchCheckSize repos are queried in a single GraphQL request,
-// so N repos costs ⌈N/batchCheckSize⌉ requests instead of N.
+// The check is a conditional REST GET per repo (see rest_activity.go), so it
+// draws on the core rate-limit pool, not GraphQL, and unchanged repos cost
+// nothing (304). GraphQL budget is thus reserved for actual content imports.
 func FilterByActivity(ctx context.Context, repos []*cache.RepoCache) []*cache.RepoCache {
 	if len(repos) == 0 {
 		return nil
@@ -66,7 +61,7 @@ func FilterByActivity(ctx context.Context, repos []*cache.RepoCache) []*cache.Re
 }
 
 func filterSpecs(ctx context.Context, specs []batchSpec) []batchSpec {
-	// Zero-since (initial sync) are always active.
+	// Zero-since (initial sync) are always active and need no check.
 	var toCheck, active []batchSpec
 	for _, s := range specs {
 		if s.since.IsZero() {
@@ -85,104 +80,30 @@ func filterSpecs(ctx context.Context, specs []batchSpec) []batchSpec {
 		return specs
 	}
 
-	for start := 0; start < len(toCheck); start += batchCheckSize {
-		end := start + batchCheckSize
-		if end > len(toCheck) {
-			end = len(toCheck)
-		}
-		batch := toCheck[start:end]
-		updatedAts, err := queryUpdatedAt(ctx, tok.Value, batch)
-		if err != nil {
-			// Query failed — conservatively include the whole batch.
-			active = append(active, batch...)
-			continue
-		}
-		for i, s := range batch {
-			ua, ok := updatedAts[i]
-			if !ok || ua.After(s.since) {
+	var mu sync.Mutex
+	sem := make(chan struct{}, activityCheckConcurrency)
+	var wg sync.WaitGroup
+	for _, s := range toCheck {
+		wg.Add(1)
+		go func(s batchSpec) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			updatedAt, err := restActivityCheck(ctx, tok.Value, s.repo, s.owner, s.project)
+			switch {
+			case err != nil || updatedAt.After(s.since):
+				// Failed (include conservatively) or genuinely active.
+				mu.Lock()
 				active = append(active, s)
+				mu.Unlock()
+			default:
+				// Confirmed quiet via the (free) conditional check — record the
+				// contact so the tier gate can skip even this until due again.
+				MarkChecked(s.repo)
 			}
-		}
+		}(s)
 	}
+	wg.Wait()
 	return active
-}
-
-// queryUpdatedAt sends one aliased GraphQL query for the batch and returns
-// a map of batch-index → repository.updatedAt. Also refreshes the global
-// rate-limit state.
-func queryUpdatedAt(ctx context.Context, token string, specs []batchSpec) (map[int]time.Time, error) {
-	var sb strings.Builder
-	sb.WriteString("{\n")
-	for i, s := range specs {
-		fmt.Fprintf(&sb, "  r%d: repository(owner: %q, name: %q) { updatedAt }\n", i, s.owner, s.project)
-	}
-	sb.WriteString("  rateLimit { remaining limit resetAt }\n}")
-
-	body, err := json.Marshal(map[string]string{"query": sb.String()})
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, githubGraphQLURL, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("github graphql batch check: HTTP %d", resp.StatusCode)
-	}
-
-	var result struct {
-		Data   map[string]json.RawMessage `json:"data"`
-		Errors []struct{ Message string }  `json:"errors"`
-	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return nil, err
-	}
-	if len(result.Errors) > 0 {
-		return nil, fmt.Errorf("github graphql batch check: %s", result.Errors[0].Message)
-	}
-
-	// Refresh global rate-limit so the auto-sync gate stays current.
-	if rl, ok := result.Data["rateLimit"]; ok {
-		var v struct {
-			Remaining int    `json:"remaining"`
-			Limit     int    `json:"limit"`
-			ResetAt   string `json:"resetAt"`
-		}
-		if json.Unmarshal(rl, &v) == nil {
-			reset, _ := time.Parse(time.RFC3339, v.ResetAt)
-			noteRateLimit("batchCheck", "", "", rateLimit{
-				Remaining: githubv4.Int(v.Remaining),
-				Limit:     githubv4.Int(v.Limit),
-				ResetAt:   githubv4.DateTime{Time: reset},
-			})
-		}
-	}
-
-	out := make(map[int]time.Time, len(specs))
-	for i := range specs {
-		key := fmt.Sprintf("r%d", i)
-		rawNode, ok := result.Data[key]
-		if !ok {
-			continue
-		}
-		var node struct {
-			UpdatedAt time.Time `json:"updatedAt"`
-		}
-		if json.Unmarshal(rawNode, &node) == nil {
-			out[i] = node.UpdatedAt
-		}
-	}
-	return out, nil
 }
