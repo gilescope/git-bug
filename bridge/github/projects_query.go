@@ -104,9 +104,9 @@ type projectV2ItemConnection struct {
 // REDACTED/ISSUE/PULL_REQUEST/DRAFT_ISSUE — we rely on it to decide
 // which content fragment actually has data.
 type projectV2Item struct {
-	Id        githubv4.String
-	Type      githubv4.String `graphql:"type"`
-	UpdatedAt githubv4.DateTime
+	Id         githubv4.String
+	Type       githubv4.String `graphql:"type"`
+	UpdatedAt  githubv4.DateTime
 	IsArchived githubv4.Boolean
 
 	Content projectV2ItemContent
@@ -118,7 +118,7 @@ type projectV2Item struct {
 }
 
 type projectV2ItemContent struct {
-	Typename    githubv4.String `graphql:"__typename"`
+	Typename    githubv4.String             `graphql:"__typename"`
 	Issue       projectV2IssueContent       `graphql:"... on Issue"`
 	PullRequest projectV2PullRequestContent `graphql:"... on PullRequest"`
 	DraftIssue  projectV2DraftContent       `graphql:"... on DraftIssue"`
@@ -166,9 +166,9 @@ type projectV2FieldValueConnection struct {
 // needs them — for now the Status single-select drives column
 // assignment and that's all we persist.
 type projectV2FieldValue struct {
-	Typename           githubv4.String `graphql:"__typename"`
-	SingleSelectValue  projectV2SingleSelectValue  `graphql:"... on ProjectV2ItemFieldSingleSelectValue"`
-	TextValue          projectV2TextValue          `graphql:"... on ProjectV2ItemFieldTextValue"`
+	Typename          githubv4.String            `graphql:"__typename"`
+	SingleSelectValue projectV2SingleSelectValue `graphql:"... on ProjectV2ItemFieldSingleSelectValue"`
+	TextValue         projectV2TextValue         `graphql:"... on ProjectV2ItemFieldTextValue"`
 }
 
 type projectV2SingleSelectValue struct {
@@ -195,19 +195,63 @@ type projectV2TextValue struct {
 	Text githubv4.String
 }
 
-// projectItemsPage walks one project's items in 25-at-a-time pages,
-// addressing the project via node(id:) so we don't need to traverse
-// the owner's whole project list on each call.
+// --- incremental item sync ---
 //
-// Page size is deliberately modest: items × fieldValues dominates
-// response size and cost, and GitHub's HTTP/2 layer will unilaterally
-// CANCEL the stream on responses that get too large (not a friendly
-// error, just a silent reset — been there).
-type projectItemsPage struct {
+// projectItemsThinPage is pass 1: walk a project's items WITHOUT field values.
+// Field values are what blow up response size and cost (items × fieldValues),
+// so omitting them lets us page 100-at-a-time. We collect id + updatedAt +
+// content, diff updatedAt against the prior snapshot, then fetch field values
+// only for changed items via projectItemValuesQuery (pass 2). Content scalars
+// (title/state) stay here so they're always fresh, even when field values are
+// reused from the prior snapshot.
+type projectItemsThinPage struct {
 	Node struct {
-		Typename  githubv4.String          `graphql:"__typename"`
+		Typename  githubv4.String `graphql:"__typename"`
 		ProjectV2 struct {
-			Items projectV2ItemConnection `graphql:"items(first: 25, after: $itemCursor)"`
+			Items projectV2ItemThinConnection `graphql:"items(first: 100, after: $itemCursor)"`
+		} `graphql:"... on ProjectV2"`
+	} `graphql:"node(id: $projectId)"`
+	RateLimit rateLimit
+}
+
+type projectV2ItemThinConnection struct {
+	Nodes    []projectV2ItemThin
+	PageInfo pageInfo
+}
+
+type projectV2ItemThin struct {
+	Id         githubv4.String
+	Type       githubv4.String `graphql:"type"`
+	UpdatedAt  githubv4.DateTime
+	IsArchived githubv4.Boolean
+	Content    projectV2ItemContent
+}
+
+// projectItemValuesQuery is pass 2: fetch field values for a specific set of
+// item ids in one request. nodes(ids:) accepts up to 100 ids.
+type projectItemValuesQuery struct {
+	Nodes []struct {
+		Typename      githubv4.String `graphql:"__typename"`
+		ProjectV2Item struct {
+			Id          githubv4.String
+			FieldValues projectV2FieldValueConnection `graphql:"fieldValues(first: 8)"`
+		} `graphql:"... on ProjectV2Item"`
+	} `graphql:"nodes(ids: $ids)"`
+	RateLimit rateLimit
+}
+
+// projectItemsFilteredPage is the *delta* fetch: items matching a server-side
+// `query` filter (e.g. "updated:>2026-06-08"), with content AND field values
+// inline. The filter returns only items changed since the last sync, so the
+// result set is tiny and the items×fieldValues cost stays low — a quiet board
+// costs one cost-1 call. Verified live: the items `query` arg filters by update
+// date (date-granular; full timestamps are not supported). first:50 keeps the
+// response under GitHub's HTTP/2 size limit even in the rare large-delta case.
+type projectItemsFilteredPage struct {
+	Node struct {
+		Typename  githubv4.String `graphql:"__typename"`
+		ProjectV2 struct {
+			Items projectV2ItemConnection `graphql:"items(first: 50, after: $itemCursor, query: $itemFilter)"`
 		} `graphql:"... on ProjectV2"`
 	} `graphql:"node(id: $projectId)"`
 	RateLimit rateLimit
