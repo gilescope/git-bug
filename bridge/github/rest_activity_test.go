@@ -66,6 +66,24 @@ func TestFetchActivity(t *testing.T) {
 	}
 }
 
+func TestFetchRateLimit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rate_limit" {
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"resources":{"graphql":{"remaining":4321,"limit":5000},"core":{"remaining":4999,"limit":5000}}}`))
+	}))
+	defer srv.Close()
+
+	remaining, limit, err := fetchRateLimit(context.Background(), srv.Client(), srv.URL, "tok")
+	if err != nil {
+		t.Fatalf("fetchRateLimit: %v", err)
+	}
+	if remaining != 4321 || limit != 5000 {
+		t.Fatalf("graphql = %d/%d, want 4321/5000", remaining, limit)
+	}
+}
+
 func TestFetchActivityError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)

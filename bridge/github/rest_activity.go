@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/git-bug/git-bug/cache"
@@ -70,6 +71,86 @@ func fetchActivity(ctx context.Context, client *http.Client, base, token, owner,
 	default:
 		return activityResult{}, fmt.Errorf("github rest activity check %s/%s: HTTP %d", owner, project, resp.StatusCode)
 	}
+}
+
+// fetchRateLimit reads GitHub's /rate_limit endpoint (exempt — it never counts
+// against any limit) and returns the GraphQL remaining/limit. Pure HTTP, so
+// it's unit-testable against an httptest server.
+func fetchRateLimit(ctx context.Context, client *http.Client, base, token string) (remaining, limit int, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/rate_limit", nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, 0, fmt.Errorf("rate_limit: HTTP %d", resp.StatusCode)
+	}
+	var body struct {
+		Resources struct {
+			GraphQL struct {
+				Remaining int `json:"remaining"`
+				Limit     int `json:"limit"`
+			} `json:"graphql"`
+		} `json:"resources"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		return 0, 0, err
+	}
+	return body.Resources.GraphQL.Remaining, body.Resources.GraphQL.Limit, nil
+}
+
+// FetchGraphQLBudget returns the current GraphQL remaining/limit, read
+// authoritatively from the exempt /rate_limit endpoint. Unlike the piggybacked
+// LastRateLimit (which goes stale exactly when we succeed at NOT querying
+// GraphQL — e.g. REST-poll cycles), this is always current and costs nothing.
+// Returns 0,0 on error.
+func FetchGraphQLBudget(ctx context.Context) (remaining, limit int) {
+	tok, err := ghAuthToken("")
+	if err != nil {
+		return 0, 0
+	}
+	remaining, limit, err = fetchRateLimit(ctx, http.DefaultClient, githubRESTBase, tok.Value)
+	if err != nil {
+		return 0, 0
+	}
+	return remaining, limit
+}
+
+// budgetCache memoises the authoritative GraphQL budget briefly, so the
+// in-cycle reserve floor can be both reliable AND called per-repo without
+// spamming /rate_limit. The TTL is short so overshoot (spend within one TTL by
+// concurrent workers) stays small.
+var (
+	budgetCacheMu   sync.Mutex
+	budgetCacheRem  int
+	budgetCacheLim  int
+	budgetCacheTime time.Time
+)
+
+const budgetCacheTTL = 5 * time.Second
+
+// CachedGraphQLBudget returns the GraphQL remaining/limit, refreshed from the
+// exempt /rate_limit endpoint at most once per budgetCacheTTL. Reliable —
+// unlike the piggybacked LastRateLimit, which reads 0/limit=0 (stale) exactly
+// when a cycle is dominated by REST/zero-quota work, silently disabling any
+// floor built on it. Returns 0,0 only if a fetch has never succeeded.
+func CachedGraphQLBudget(ctx context.Context) (remaining, limit int) {
+	budgetCacheMu.Lock()
+	defer budgetCacheMu.Unlock()
+	if budgetCacheLim > 0 && time.Since(budgetCacheTime) < budgetCacheTTL {
+		return budgetCacheRem, budgetCacheLim
+	}
+	r, l := FetchGraphQLBudget(ctx)
+	if l > 0 {
+		budgetCacheRem, budgetCacheLim, budgetCacheTime = r, l, time.Now()
+	}
+	return r, l
 }
 
 // restActivityCheck returns the repo's upstream updated_at using a conditional

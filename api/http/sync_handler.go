@@ -260,9 +260,12 @@ func (h *SyncHandler) tryStartBulk(ctx context.Context) bool {
 	// Check resetAt: once the hourly window has rolled over, the stale
 	// in-memory budget no longer reflects reality — allow the sync through so
 	// the first live query refreshes LastRateLimit with the new window.
-	if _, remaining, limit, resetAt := github.LastRateLimit(); limit > 0 && remaining < budgetReserve && time.Now().Before(resetAt) {
-		log.Printf("sync: rate-limit gate — %d/%d points remaining, resets %s; skipping cycle",
-			remaining, limit, resetAt.Format(time.RFC3339))
+	// Authoritative read from the exempt /rate_limit endpoint — the piggybacked
+	// LastRateLimit goes stale when a cycle is dominated by REST/zero-quota work,
+	// which previously let a cycle start into an empty budget and error-storm.
+	if remaining, limit := github.FetchGraphQLBudget(ctx); limit > 0 && remaining < budgetReserve {
+		log.Printf("sync: rate-limit gate — %d/%d GraphQL points remaining (< reserve %d); skipping cycle",
+			remaining, limit, budgetReserve)
 		return false
 	}
 
@@ -380,9 +383,9 @@ func (h *SyncHandler) startAdhoc(w http.ResponseWriter, repoName string) {
 }
 
 func (h *SyncHandler) run(ctx context.Context, repos []*cache.RepoCache) {
-	// Snapshot the GraphQL budget so we can report points spent this cycle.
-	// LastRateLimit reflects the previous query, so it's an approximate baseline.
-	_, startBudget, _, _ := github.LastRateLimit()
+	// Authoritative GraphQL budget at cycle start (exempt /rate_limit call) so
+	// the meter reports true spend even on cycles that barely touch GraphQL.
+	startBudget, _ := github.FetchGraphQLBudget(ctx)
 	cycleStart := time.Now()
 
 	// Order least-recently-checked first (never-checked sorts first), tie-broken
@@ -448,8 +451,19 @@ func (h *SyncHandler) run(ctx context.Context, repos []*cache.RepoCache) {
 	go func() { defer wg.Done(); h.runPool(ctx, catchup, catchupConcurrency) }()
 	go func() { defer wg.Done(); h.runPool(ctx, initial, initialConcurrency) }()
 	wg.Wait()
-	h.logCycle(startBudget, cycleStart)
+	endBudget, _ := github.FetchGraphQLBudget(ctx)
+	h.logCycle(startBudget, endBudget, cycleStart)
 	h.finish()
+}
+
+// belowReserve reports whether the GraphQL budget has fallen to the reserve.
+// Reads the authoritative (cached) /rate_limit budget, not the piggybacked
+// LastRateLimit — the latter reads stale (limit=0) during REST/zero-quota-heavy
+// cycles, which silently disabled this floor and let the sub-syncs drain past
+// the reserve.
+func belowReserve(ctx context.Context) bool {
+	remaining, limit := github.CachedGraphQLBudget(ctx)
+	return limit > 0 && remaining <= budgetReserve
 }
 
 // logCycle emits a one-line meter of the cycle: repos covered, what was
@@ -457,8 +471,7 @@ func (h *SyncHandler) run(ctx context.Context, repos []*cache.RepoCache) {
 // (start budget − end budget). A negative delta means the hourly window reset
 // mid-cycle, so the spend can't be computed — reported as such rather than as a
 // bogus number. This turns "budget should be fine" into an observable trend.
-func (h *SyncHandler) logCycle(startBudget int, cycleStart time.Time) {
-	_, endBudget, _, _ := github.LastRateLimit()
+func (h *SyncHandler) logCycle(startBudget, endBudget int, cycleStart time.Time) {
 	h.mu.Lock()
 	b := h.bulk
 	errCount := len(b.Errors)
@@ -500,9 +513,8 @@ func (h *SyncHandler) runPool(ctx context.Context, repos []*cache.RepoCache, wor
 				// Reserve floor: once the shared budget nears budgetReserve, stop
 				// spending so the user's interactive `gh` keeps a working margin.
 				// Skipped repos keep their old lastCheckedAt, so the rotation
-				// processes them first next window. (resetAt guard: a stale
-				// past-window reading shouldn't block — let the next query refresh.)
-				if _, remaining, limit, resetAt := github.LastRateLimit(); limit > 0 && remaining <= budgetReserve && time.Now().Before(resetAt) {
+				// processes them first next window.
+				if belowReserve(ctx) {
 					h.mu.Lock()
 					h.bulk.Done++
 					h.mu.Unlock()
@@ -653,6 +665,14 @@ func syncOneRepo(ctx context.Context, repo *cache.RepoCache, repoPath string, in
 
 	if importErr != nil {
 		return bugs, ids, importErr
+	}
+
+	// Reserve floor for the sub-syncs. Projects/metrics/releases also spend API
+	// budget (and were previously unguarded — the confirmed drain past the
+	// reserve after the import). Skip them all once we're at the floor; they run
+	// on a later cycle. The import above already produced bugs/ids.
+	if belowReserve(ctx) {
+		return bugs, ids, nil
 	}
 
 	// Projects sync: owner-scoped, best-effort, gated by snapshot FetchedAt.

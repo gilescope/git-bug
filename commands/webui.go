@@ -38,6 +38,7 @@ type webUIOptions struct {
 	port      int
 	open      bool
 	noOpen    bool
+	noSync    bool
 	readOnly  bool
 	logErrors bool
 	query     string
@@ -73,6 +74,7 @@ Available git config:
 	flags.IntVarP(&options.port, "port", "p", 0, "Port to listen on (default to random available port)")
 	flags.BoolVar(&options.open, "open", false, "Automatically open the web UI in the default browser")
 	flags.BoolVar(&options.noOpen, "no-open", false, "Prevent the automatic opening of the web UI in the default browser")
+	flags.BoolVar(&options.noSync, "no-sync", false, "Disable the background auto-sync (serve cached data; manual POST /sync still works)")
 	flags.BoolVar(&options.readOnly, "read-only", false, "Whether to run the web UI in read-only mode")
 	flags.BoolVar(&options.logErrors, "log-errors", false, "Whether to log errors")
 	flags.StringVarP(&options.query, "query", "q", "", "The query to open in the web UI bug list")
@@ -180,7 +182,9 @@ func setupRoutes(env *execenv.Env, opts webUIOptions) (*mux.Router, func() error
 	router.Path("/upload/{repo}").Methods("POST").Handler(httpapi.NewGitUploadFileHandler(mrc))
 	syncHandler := httpapi.NewSyncHandler(mrc, repoPath)
 	router.Path("/sync").Handler(syncHandler)
-	syncHandler.StartAutoSync(env.Ctx, 30*time.Minute)
+	if !opts.noSync {
+		syncHandler.StartAutoSync(env.Ctx, 30*time.Minute)
+	}
 	reviewHandler := httpapi.NewReviewHandler(repoPath)
 	router.Path("/review").Methods("POST").Handler(reviewHandler)
 	router.Path("/review/update").Methods("POST").Handler(reviewHandler)
