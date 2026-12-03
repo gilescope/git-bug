@@ -239,3 +239,16 @@ func TestPrLiveSnapshot_JSONRoundtrip(t *testing.T) {
 	require.Nil(t, entry.Checks)
 	require.True(t, entry.IsDraft)
 }
+
+func TestLiveStateDue(t *testing.T) {
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	if !liveStateDue(nil, now) {
+		t.Fatal("never fetched: due")
+	}
+	if !liveStateDue(&prLiveSnapshot{FetchedAt: now.Add(-LiveStateMaxAge - time.Second)}, now) {
+		t.Fatal("older than the max age: due")
+	}
+	if liveStateDue(&prLiveSnapshot{FetchedAt: now.Add(-10 * time.Minute)}, now) {
+		t.Fatal("fetched ten minutes ago: not due")
+	}
+}

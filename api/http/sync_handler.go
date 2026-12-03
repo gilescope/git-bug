@@ -451,9 +451,34 @@ func (h *SyncHandler) run(ctx context.Context, repos []*cache.RepoCache) {
 	go func() { defer wg.Done(); h.runPool(ctx, catchup, catchupConcurrency) }()
 	go func() { defer wg.Done(); h.runPool(ctx, initial, initialConcurrency) }()
 	wg.Wait()
+	h.refreshStaleLiveState(ctx)
 	endBudget, _ := github.FetchGraphQLBudget(ctx)
 	h.logCycle(startBudget, endBudget, cycleStart)
 	h.finish()
+}
+
+// refreshStaleLiveState refreshes the live PR state of every repo with open
+// PRs whose cache is missing or stale, including repos the tiering skipped:
+// review requests and CI results change without the activity it looks for.
+// One query per 40 open PRs; stops at the budget reserve.
+func (h *SyncHandler) refreshStaleLiveState(ctx context.Context) {
+	refreshed := 0
+	for _, repo := range h.mrc.AllRepos() {
+		if ctx.Err() != nil || belowReserve(ctx) {
+			break
+		}
+		if !github.LiveStateDue(repo, time.Now()) {
+			continue
+		}
+		if err := github.SyncPrLiveState(ctx, repo); err != nil {
+			log.Printf("sync %s: PR live state not refreshed, serving the cached copy: %v", repo.Name(), err)
+			continue
+		}
+		refreshed++
+	}
+	if refreshed > 0 {
+		log.Printf("sync: refreshed stale PR live state in %d repos", refreshed)
+	}
 }
 
 // belowReserve reports whether the GraphQL budget has fallen to the reserve.

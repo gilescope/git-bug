@@ -12,6 +12,7 @@ import (
 
 	"github.com/git-bug/git-bug/bridge/core/auth"
 	"github.com/git-bug/git-bug/cache"
+	"github.com/git-bug/git-bug/query"
 	"github.com/git-bug/git-bug/repository"
 )
 
@@ -200,6 +201,30 @@ func syncPrLiveStateWithClient(ctx context.Context, repo *cache.RepoCache, clien
 		PRs:       prs,
 	}
 	return writeLiveSnapshot(repo.LocalStorage(), snap)
+}
+
+// LiveStateMaxAge is how stale a repo's live PR state may get before a sync
+// cycle refreshes it even though the repo showed no activity: a review request
+// or a CI result is not activity the tiering sees.
+const LiveStateMaxAge = time.Hour
+
+// LiveStateDue reports whether the repo has open PRs and its live state is
+// missing or older than LiveStateMaxAge. Local only: no GitHub contact.
+func LiveStateDue(repo *cache.RepoCache, now time.Time) bool {
+	q, err := query.Parse("kind:pr status:open status:draft")
+	if err != nil {
+		return false
+	}
+	open, err := repo.Bugs().Query(q)
+	if err != nil || len(open) == 0 {
+		return false
+	}
+	snap, err := readLiveSnapshot(repo.LocalStorage())
+	return err != nil || liveStateDue(snap, now)
+}
+
+func liveStateDue(snap *prLiveSnapshot, now time.Time) bool {
+	return snap == nil || now.Sub(snap.FetchedAt) > LiveStateMaxAge
 }
 
 // openPrLiveQuery is the GraphQL query shape for fetching live PR data.
