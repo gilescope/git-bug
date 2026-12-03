@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/git-bug/git-bug/bridge/github"
 	"github.com/git-bug/git-bug/cache"
 	"github.com/git-bug/git-bug/entities/bug"
 	"github.com/git-bug/git-bug/entities/common"
@@ -41,6 +42,10 @@ type BugWrapper interface {
 	Reviews() ([]bug.Review, error)
 	// OriginUrl returns the external-tracker URL for imported bugs, else nil.
 	OriginUrl() *string
+	// Live returns the cached GitHub live state for open PRs (review requests,
+	// CI status, mergeability, …). Returns nil for issues, non-GitHub bugs, and
+	// when the cache has not been populated yet.
+	Live() (*github.PrLive, error)
 
 	// IsAuthored is a sign-post method for gqlgen, to mark compliance to an interface.
 	IsAuthored()
@@ -145,6 +150,16 @@ func originUrlFromMetadata(md map[string]string) *string {
 
 func (lb *lazyBug) OriginUrl() *string {
 	return originUrlFromMetadata(lb.excerpt.CreateMetadata)
+}
+
+// Live returns the cached GitHub live state for this PR, or nil when it
+// is not a PR, is not cached, or the cache lookup fails (non-fatal).
+func (lb *lazyBug) Live() (*github.PrLive, error) {
+	url := lb.OriginUrl()
+	if url == nil {
+		return nil, nil
+	}
+	return github.ReadPrLiveEntry(lb.cache, *url)
 }
 
 func (lb *lazyBug) Comments() ([]bug.Comment, error) {
@@ -254,6 +269,10 @@ func (l *loadedBug) OriginUrl() *string {
 	}
 	return originUrlFromMetadata(l.Snapshot.Operations[0].AllMetadata())
 }
+
+// Live always returns nil for loadedBug: it has no repo handle to look up
+// the cache. The bridge/github resolver path uses lazyBug exclusively.
+func (l *loadedBug) Live() (*github.PrLive, error) { return nil, nil }
 
 func (l *loadedBug) Comments() ([]bug.Comment, error) {
 	return l.Snapshot.Comments, nil

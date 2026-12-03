@@ -205,6 +205,7 @@ type ComplexityRoot struct {
 		Kind         func(childComplexity int) int
 		Labels       func(childComplexity int) int
 		LastEdit     func(childComplexity int) int
+		Live         func(childComplexity int) int
 		MergeCommit  func(childComplexity int) int
 		Operations   func(childComplexity int, after *string, before *string, first *int, last *int) int
 		OriginUrl    func(childComplexity int) int
@@ -670,7 +671,18 @@ type ComplexityRoot struct {
 		StartCursor     func(childComplexity int) int
 	}
 
+	PrLive struct {
+		Checks         func(childComplexity int) int
+		FetchedAt      func(childComplexity int) int
+		IsDraft        func(childComplexity int) int
+		Mergeable      func(childComplexity int) int
+		ReviewDecision func(childComplexity int) int
+		ReviewRequests func(childComplexity int) int
+		UpdatedAt      func(childComplexity int) int
+	}
+
 	Query struct {
+		GithubViewer func(childComplexity int) int
 		Repositories func(childComplexity int, after *string, before *string, first *int, last *int) int
 		Repository   func(childComplexity int, ref *string) int
 	}
@@ -1323,6 +1335,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Bug.LastEdit(childComplexity), true
+
+	case "Bug.live":
+		if e.complexity.Bug.Live == nil {
+			break
+		}
+
+		return e.complexity.Bug.Live(childComplexity), true
 
 	case "Bug.mergeCommit":
 		if e.complexity.Bug.MergeCommit == nil {
@@ -3354,6 +3373,62 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.PageInfo.StartCursor(childComplexity), true
 
+	case "PrLive.checks":
+		if e.complexity.PrLive.Checks == nil {
+			break
+		}
+
+		return e.complexity.PrLive.Checks(childComplexity), true
+
+	case "PrLive.fetchedAt":
+		if e.complexity.PrLive.FetchedAt == nil {
+			break
+		}
+
+		return e.complexity.PrLive.FetchedAt(childComplexity), true
+
+	case "PrLive.isDraft":
+		if e.complexity.PrLive.IsDraft == nil {
+			break
+		}
+
+		return e.complexity.PrLive.IsDraft(childComplexity), true
+
+	case "PrLive.mergeable":
+		if e.complexity.PrLive.Mergeable == nil {
+			break
+		}
+
+		return e.complexity.PrLive.Mergeable(childComplexity), true
+
+	case "PrLive.reviewDecision":
+		if e.complexity.PrLive.ReviewDecision == nil {
+			break
+		}
+
+		return e.complexity.PrLive.ReviewDecision(childComplexity), true
+
+	case "PrLive.reviewRequests":
+		if e.complexity.PrLive.ReviewRequests == nil {
+			break
+		}
+
+		return e.complexity.PrLive.ReviewRequests(childComplexity), true
+
+	case "PrLive.updatedAt":
+		if e.complexity.PrLive.UpdatedAt == nil {
+			break
+		}
+
+		return e.complexity.PrLive.UpdatedAt(childComplexity), true
+
+	case "Query.githubViewer":
+		if e.complexity.Query.GithubViewer == nil {
+			break
+		}
+
+		return e.complexity.Query.GithubViewer(childComplexity), true
+
 	case "Query.repositories":
 		if e.complexity.Query.Repositories == nil {
 			break
@@ -4129,6 +4204,10 @@ type BoardSetTitleOperation implements Operation & Authored
   """For bugs imported from an external tracker, the URL on that tracker
   (e.g. https://github.com/OWNER/REPO/issues/123). Null for native bugs."""
   originUrl: String
+
+  """Live GitHub state for open pull-requests (null for issues or when
+  the cache has not been populated yet by the background sync)."""
+  live: PrLive
 
   """The actors of the bug. Actors are Identity that have interacted with the bug."""
   actors(
@@ -5081,6 +5160,25 @@ type OperationEdge {
     node: Operation!
 }
 `, BuiltIn: false},
+	{Name: "../schema/pr_live.graphql", Input: `"""Live GitHub state for an open pull-request, cached by the background sync."""
+type PrLive {
+  """GitHub logins and "org/slug" team identifiers requested to review."""
+  reviewRequests: [String!]!
+  """APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED, or null if unknown."""
+  reviewDecision: String
+  """Aggregate CI rollup from the latest commit:
+  SUCCESS | FAILURE | PENDING | ERROR | EXPECTED, or null if none."""
+  checks: String
+  """True when the PR is in GitHub draft state."""
+  isDraft: Boolean!
+  """MERGEABLE | CONFLICTING | UNKNOWN, or null if GitHub has not computed it."""
+  mergeable: String
+  """When GitHub last updated the PR."""
+  updatedAt: Time!
+  """When this entry was last fetched from GitHub."""
+  fetchedAt: Time!
+}
+`, BuiltIn: false},
 	{Name: "../schema/repository.graphql", Input: `type Repository {
     """The name of the repository. Null for the default (unnamed) repository in a single-repo setup."""
     name: String
@@ -5234,6 +5332,11 @@ type RepositoryEdge {
       """Returns the last _n_ elements from the list."""
       last: Int
     ): RepositoryConnection!
+
+    """The GitHub login used by the first configured bridge credential.
+    Null when no GitHub bridge is configured. Use this to identify
+    "my PRs" and "review requested from me" without matching on display name."""
+    githubViewer: String
 }
 
 type Mutation # See each entity mutations

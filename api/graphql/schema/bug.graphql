@@ -26,6 +26,10 @@ type Bug implements Authored & Entity {
   (e.g. https://github.com/OWNER/REPO/issues/123). Null for native bugs."""
   originUrl: String
 
+  """Live GitHub state for open pull-requests (null for issues or when
+  the cache has not been populated yet by the background sync)."""
+  live: PrLive
+
   """The actors of the bug. Actors are Identity that have interacted with the bug."""
   actors(
     """Returns the elements in the list that come after the specified cursor."""

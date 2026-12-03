@@ -7,6 +7,7 @@ import (
 	"github.com/git-bug/git-bug/api/graphql/graph"
 	"github.com/git-bug/git-bug/api/graphql/models"
 	"github.com/git-bug/git-bug/api/repoctx"
+	"github.com/git-bug/git-bug/bridge/github"
 	"github.com/git-bug/git-bug/cache"
 )
 
@@ -79,4 +80,16 @@ func (r rootQueryResolver) Repositories(_ context.Context, after *string, before
 	}
 
 	return connections.Connection(source, edger, conMaker, input)
+}
+
+// GithubViewer returns the GitHub login from the first configured bridge
+// credential. Reads from local git config only - no network call.
+func (r rootQueryResolver) GithubViewer(_ context.Context) (*string, error) {
+	for _, repo := range r.cache.AllRepos() {
+		login, err := github.FetchViewerLogin(repo)
+		if err == nil && login != "" {
+			return &login, nil
+		}
+	}
+	return nil, nil
 }

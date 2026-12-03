@@ -699,6 +699,14 @@ func syncOneRepo(ctx context.Context, repo *cache.RepoCache, repoPath string, in
 		}
 	}
 
+	// PR live state: fetch review requests, CI check status, draft flag and
+	// merge state for every open PR and cache them in
+	// .git/git-bug/pr-live-state.json. Best-effort: a failure keeps the old
+	// cache and doesn't block the import result, but is logged.
+	if lerr := github.SyncPrLiveState(ctx, repo); lerr != nil {
+		log.Printf("sync %s: PR live state not refreshed, serving the cached copy: %v", repo.Name(), lerr)
+	}
+
 	return bugs, ids, nil
 }
 

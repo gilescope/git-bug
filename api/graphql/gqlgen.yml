@@ -31,3 +31,5 @@ models:
     model: github.com/git-bug/git-bug/entities/common.Kind
   ReviewState:
     model: github.com/git-bug/git-bug/entities/bug.ReviewState
+  PrLive:
+    model: github.com/git-bug/git-bug/bridge/github.PrLive

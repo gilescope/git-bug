@@ -13,6 +13,7 @@ import (
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/git-bug/git-bug/api/graphql/models"
+	"github.com/git-bug/git-bug/bridge/github"
 	"github.com/git-bug/git-bug/entities/bug"
 	"github.com/git-bug/git-bug/entities/common"
 	"github.com/git-bug/git-bug/entity"
@@ -1213,6 +1214,63 @@ func (ec *executionContext) fieldContext_Bug_originUrl(_ context.Context, field 
 	return fc, nil
 }
 
+func (ec *executionContext) _Bug_live(ctx context.Context, field graphql.CollectedField, obj models.BugWrapper) (ret graphql.Marshaler) {
+	fc, err := ec.fieldContext_Bug_live(ctx, field)
+	if err != nil {
+		return graphql.Null
+	}
+	ctx = graphql.WithFieldContext(ctx, fc)
+	defer func() {
+		if r := recover(); r != nil {
+			ec.Error(ctx, ec.Recover(ctx, r))
+			ret = graphql.Null
+		}
+	}()
+	resTmp, err := ec.ResolverMiddleware(ctx, func(rctx context.Context) (any, error) {
+		ctx = rctx // use context from middleware stack in children
+		return obj.Live()
+	})
+	if err != nil {
+		ec.Error(ctx, err)
+		return graphql.Null
+	}
+	if resTmp == nil {
+		return graphql.Null
+	}
+	res := resTmp.(*github.PrLive)
+	fc.Result = res
+	return ec.marshalOPrLive2ᚖgithubᚗcomᚋgitᚑbugᚋgitᚑbugᚋbridgeᚋgithubᚐPrLive(ctx, field.Selections, res)
+}
+
+func (ec *executionContext) fieldContext_Bug_live(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Bug",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "reviewRequests":
+				return ec.fieldContext_PrLive_reviewRequests(ctx, field)
+			case "reviewDecision":
+				return ec.fieldContext_PrLive_reviewDecision(ctx, field)
+			case "checks":
+				return ec.fieldContext_PrLive_checks(ctx, field)
+			case "isDraft":
+				return ec.fieldContext_PrLive_isDraft(ctx, field)
+			case "mergeable":
+				return ec.fieldContext_PrLive_mergeable(ctx, field)
+			case "updatedAt":
+				return ec.fieldContext_PrLive_updatedAt(ctx, field)
+			case "fetchedAt":
+				return ec.fieldContext_PrLive_fetchedAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type PrLive", field.Name)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Bug_actors(ctx context.Context, field graphql.CollectedField, obj models.BugWrapper) (ret graphql.Marshaler) {
 	fc, err := ec.fieldContext_Bug_actors(ctx, field)
 	if err != nil {
@@ -1657,6 +1715,8 @@ func (ec *executionContext) fieldContext_BugConnection_nodes(_ context.Context, 
 				return ec.fieldContext_Bug_reviews(ctx, field)
 			case "originUrl":
 				return ec.fieldContext_Bug_originUrl(ctx, field)
+			case "live":
+				return ec.fieldContext_Bug_live(ctx, field)
 			case "actors":
 				return ec.fieldContext_Bug_actors(ctx, field)
 			case "participants":
@@ -1885,6 +1945,8 @@ func (ec *executionContext) fieldContext_BugEdge_node(_ context.Context, field g
 				return ec.fieldContext_Bug_reviews(ctx, field)
 			case "originUrl":
 				return ec.fieldContext_Bug_originUrl(ctx, field)
+			case "live":
+				return ec.fieldContext_Bug_live(ctx, field)
 			case "actors":
 				return ec.fieldContext_Bug_actors(ctx, field)
 			case "participants":
@@ -2016,6 +2078,8 @@ func (ec *executionContext) _Bug(ctx context.Context, sel ast.SelectionSet, obj 
 			}
 		case "originUrl":
 			out.Values[i] = ec._Bug_originUrl(ctx, field, obj)
+		case "live":
+			out.Values[i] = ec._Bug_live(ctx, field, obj)
 		case "actors":
 			field := field
 
