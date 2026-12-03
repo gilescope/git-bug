@@ -84,7 +84,17 @@ func (li *lazyIdentity) Login() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return id.Login(), nil
+	return loginOf(id.Login(), li.excerpt.ImmutableMetadata), nil
+}
+
+// loginOf is the identity's login, else the GitHub login it was adopted by: the
+// local user identity has no login of its own, but the GitHub bridge resolves
+// imported authors to it through its github-login metadata.
+func loginOf(login string, meta map[string]string) string {
+	if login != "" {
+		return login
+	}
+	return meta["github-login"]
 }
 
 func (li *lazyIdentity) AvatarUrl() (string, error) {
@@ -129,7 +139,11 @@ func (l loadedIdentity) Email() (string, error) {
 }
 
 func (l loadedIdentity) Login() (string, error) {
-	return l.Interface.Login(), nil
+	var meta map[string]string
+	if m, ok := l.Interface.(interface{ ImmutableMetadata() map[string]string }); ok {
+		meta = m.ImmutableMetadata()
+	}
+	return loginOf(l.Interface.Login(), meta), nil
 }
 
 func (l loadedIdentity) AvatarUrl() (string, error) {
