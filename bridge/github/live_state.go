@@ -82,7 +82,7 @@ func FetchViewerLogin(repo *cache.RepoCache) (string, error) {
 //
 // Returns nil immediately when the repo has no GitHub bridge configured.
 // Rate limiting is the caller's: the sync loop's budget gate and activity
-// tiers decide whether this repo is synced at all. Cost: one query per 100
+// tiers decide whether this repo is synced at all. Cost: one query per 40
 // open PRs.
 func SyncPrLiveState(ctx context.Context, repo *cache.RepoCache) error {
 	cfg, err := readGithubConfig(repo)
@@ -203,7 +203,8 @@ func syncPrLiveStateWithClient(ctx context.Context, repo *cache.RepoCache, clien
 }
 
 // openPrLiveQuery is the GraphQL query shape for fetching live PR data.
-// First:100 is plenty for most repos; paging follows hasNextPage.
+// 40 a page: 100, each with review requests and a checks rollup, outruns
+// GitHub's ~10 s gateway on a busy repo (a 502 on midnight-node). Paged.
 type openPrLiveQuery struct {
 	Repository struct {
 		PullRequests struct {
@@ -212,7 +213,7 @@ type openPrLiveQuery struct {
 				EndCursor   githubv4.String
 				HasNextPage bool
 			}
-		} `graphql:"pullRequests(states: OPEN, first: 100, after: $after)"`
+		} `graphql:"pullRequests(states: OPEN, first: 40, after: $after)"`
 	} `graphql:"repository(owner: $owner, name: $name)"`
 	RateLimit rateLimit
 }
