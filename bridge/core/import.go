@@ -27,8 +27,16 @@ const (
 	// Nothing happened on a Bug
 	ImportEventNothing
 
+	// PR review has been created
+	ImportEventReview
+	// PR review comment has been created
+	ImportEventReviewComment
+
 	// Identity has been created
 	ImportEventIdentity
+
+	// Release has been mirrored (created or updated)
+	ImportEventRelease
 
 	// Something wrong happened during import that is worth notifying to the user
 	// but not severe enough to consider the import a failure.
@@ -67,8 +75,14 @@ func (er ImportResult) String() string {
 		return fmt.Sprintf("[%s] changed title with op: %s", er.EntityId.Human(), er.OperationId)
 	case ImportEventLabelChange:
 		return fmt.Sprintf("[%s] changed label with op: %s", er.EntityId.Human(), er.OperationId)
+	case ImportEventReview:
+		return fmt.Sprintf("[%s] new review: %s", er.EntityId.Human(), er.OperationId)
+	case ImportEventReviewComment:
+		return fmt.Sprintf("[%s] new review comment: %s", er.EntityId.Human(), er.ComponentId)
 	case ImportEventIdentity:
 		return fmt.Sprintf("[%s] new identity: %s", er.EntityId.Human(), er.EntityId)
+	case ImportEventRelease:
+		return fmt.Sprintf("[%s] release: %s", er.EntityId.Human(), er.Reason)
 	case ImportEventNothing:
 		if er.EntityId != "" {
 			return fmt.Sprintf("no action taken on entity %s: %s", er.EntityId, er.Reason)
@@ -171,10 +185,38 @@ func NewImportTitleEdition(entityId entity.Id, opId entity.Id) ImportResult {
 	}
 }
 
+func NewImportReview(entityId entity.Id, opId entity.Id) ImportResult {
+	return ImportResult{
+		EntityId:    entityId,
+		OperationId: opId,
+		Event:       ImportEventReview,
+	}
+}
+
+func NewImportReviewComment(entityId entity.Id, commentId entity.CombinedId) ImportResult {
+	return ImportResult{
+		EntityId:    entityId,
+		ComponentId: commentId,
+		Event:       ImportEventReviewComment,
+	}
+}
+
 func NewImportIdentity(entityId entity.Id) ImportResult {
 	return ImportResult{
 		EntityId: entityId,
 		Event:    ImportEventIdentity,
+	}
+}
+
+// NewImportRelease reports that a release was mirrored. Reason carries
+// a human-readable summary ("created v1.2.3", "updated v1.2.3: body
+// changed", "added 2 assets") so the CLI / UI can show what happened
+// without re-querying the entity.
+func NewImportRelease(entityId entity.Id, reason string) ImportResult {
+	return ImportResult{
+		EntityId: entityId,
+		Reason:   reason,
+		Event:    ImportEventRelease,
 	}
 }
 

@@ -1,0 +1,42 @@
+.nh
+.TH "GIT-BUG" "1" "Apr 2019" "Generated from git-bug's source code" ""
+
+.SH NAME
+git-bug-release - List releases mirrored from upstream
+
+
+.SH SYNOPSIS
+\fBgit-bug release [flags]\fP
+
+
+.SH DESCRIPTION
+List locally-mirrored releases. Use \fBgit-bug bridge pull\fR first to populate the store from GitHub.
+
+
+.SH OPTIONS
+\fB-m\fP, \fB--match\fP=""
+	Substring match against tag, name, or repo URL
+
+.PP
+\fB--repo\fP=""
+	Filter to a single repo URL (or unique suffix, e.g. owner/name)
+
+.PP
+\fB--include-drafts\fP[=true]
+	Include draft releases
+
+.PP
+\fB--include-prereleases\fP[=true]
+	Include prereleases
+
+.PP
+\fB-f\fP, \fB--format\fP="default"
+	Output format: default, json, id
+
+.PP
+\fB-h\fP, \fB--help\fP[=false]
+	help for release
+
+
+.SH SEE ALSO
+\fBgit-bug(1)\fP, \fBgit-bug-release-show(1)\fP

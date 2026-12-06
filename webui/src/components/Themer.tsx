@@ -45,7 +45,8 @@ type Props = {
 };
 const Themer = ({ children, lightTheme, darkTheme }: Props) => {
   const savedMode = localStorage.getItem('themeMode');
-  const preferedMode = savedMode != null ? savedMode : 'light';
+  const systemMode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const preferedMode = savedMode != null ? savedMode : systemMode;
   const [mode, setMode] = useState(preferedMode);
 
   const toggleMode = () => {

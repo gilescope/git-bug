@@ -22,7 +22,6 @@ import (
 // using testify/mock and mockery
 
 var userName = githubv4.String("marcus")
-var userEmail = githubv4.String("marcus@rom.com")
 var unedited = githubv4.String("unedited")
 var edited = githubv4.String("edited")
 
@@ -76,11 +75,24 @@ func TestGithubImporterIntegration(t *testing.T) {
 }
 
 func setupExpectations(t *testing.T, mock *mocks.Client) {
+	expectRepoMetaQuery(mock)
 	rateLimitingError(mock)
 	expectIssueQuery1(mock)
 	expectIssueQuery2(mock)
 	expectIssueQuery3(mock)
+	// The second pass over PRs: return empty so this fixture remains a
+	// pure-issue scenario. PR import is exercised in dedicated PR tests.
+	expectEmptyPullRequestQuery(mock)
+	expectEmptyReleasesQuery(mock)
 	expectUserQuery(t, mock)
+}
+
+func expectEmptyPullRequestQuery(mock *mocks.Client) {
+	mock.On("Query", m.Anything, m.AnythingOfType("*github.pullRequestQuery"), m.Anything).Return(nil).Run(
+		func(args m.Arguments) {
+			// empty — no PRs
+		},
+	)
 }
 
 func rateLimitingError(mock *mocks.Client) {
@@ -105,8 +117,7 @@ func expectIssueQuery1(mock *mocks.Client) {
 							Author: &actor{
 								Typename: "User",
 								User: userActor{
-									Name:  &userName,
-									Email: userEmail,
+									Name: &userName,
 								},
 							},
 						},
@@ -131,8 +142,7 @@ func expectIssueQuery1(mock *mocks.Client) {
 							Author: &actor{
 								Typename: "User",
 								User: userActor{
-									Name:  &userName,
-									Email: userEmail,
+									Name: &userName,
 								},
 							},
 						},
@@ -171,8 +181,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 							Author: &actor{
 								Typename: "User",
 								User: userActor{
-									Name:  &userName,
-									Email: userEmail,
+									Name: &userName,
 								},
 							},
 						},
@@ -198,8 +207,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 										Author: &actor{
 											Typename: "User",
 											User: userActor{
-												Name:  &userName,
-												Email: userEmail,
+												Name: &userName,
 											},
 										},
 									},
@@ -222,8 +230,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 										Author: &actor{
 											Typename: "User",
 											User: userActor{
-												Name:  &userName,
-												Email: userEmail,
+												Name: &userName,
 											},
 										},
 									},
@@ -246,8 +253,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 										Actor: &actor{
 											Typename: "User",
 											User: userActor{
-												Name:  &userName,
-												Email: userEmail,
+												Name: &userName,
 											},
 										},
 									},
@@ -264,8 +270,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 										Actor: &actor{
 											Typename: "User",
 											User: userActor{
-												Name:  &userName,
-												Email: userEmail,
+												Name: &userName,
 											},
 										},
 									},
@@ -283,8 +288,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 							Author: &actor{
 								Typename: "User",
 								User: userActor{
-									Name:  &userName,
-									Email: userEmail,
+									Name: &userName,
 								},
 							},
 						},
@@ -307,8 +311,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 								Editor: &actor{
 									Typename: "User",
 									User: userActor{
-										Name:  &userName,
-										Email: userEmail,
+										Name: &userName,
 									},
 								},
 								Diff: &edited,
@@ -318,8 +321,7 @@ func expectIssueQuery2(mock *mocks.Client) {
 								Editor: &actor{
 									Typename: "User",
 									User: userActor{
-										Name:  &userName,
-										Email: userEmail,
+										Name: &userName,
 									},
 								},
 								// Github is weird: whenever an issue has issue edits, then the first item

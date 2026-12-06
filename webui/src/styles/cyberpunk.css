@@ -1,0 +1,74 @@
+/* === CYBERPUNK GLOBAL STYLES === */
+
+:root {
+  --phosphor: #6dff8c;
+  --phosphor-mid: #2d6a3d;
+  --phosphor-deep: #143e22;
+  --amber: #ffb04a;
+  --bg-deep: #030806;
+  --hud-glow: 1;
+}
+
+body {
+  background: var(--bg-deep);
+  color: var(--phosphor);
+  font-family: local('JuliaMono'), 'JuliaMono', 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace;
+}
+
+/* Scan-line overlay — fixed, pointer-events:none so it never blocks clicks.
+   No blend-mode: multiply avoids moire on 3D-transformed panels. */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 4px,
+    rgba(0, 0, 0, 0.12) 5px,
+    rgba(0, 0, 0, 0.12) 6px
+  );
+  background-size: 100% 6px;
+}
+
+/* Vignette */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 55%,
+    rgba(0, 0, 0, 0.65) 100%
+  );
+}
+
+/* Phosphor text glow on headings and labels */
+h1, h2, h3, h4, h5, h6 {
+  text-shadow:
+    0 0 calc(6px * var(--hud-glow)) var(--phosphor),
+    0 0 calc(14px * var(--hud-glow)) var(--phosphor);
+}
+
+/* Link glow */
+a {
+  color: var(--phosphor);
+  text-decoration: none;
+}
+
+a:hover {
+  text-shadow: 0 0 8px var(--phosphor);
+}
+
+/* Scrollbars — thin phosphor rails */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg-deep); }
+::-webkit-scrollbar-thumb { background: var(--phosphor-mid); border-radius: 0; }
+::-webkit-scrollbar-thumb:hover { background: var(--phosphor); }
+
+/* Selection */
+::selection { background: rgba(109, 255, 140, 0.25); color: #e6f0e9; }

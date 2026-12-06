@@ -1,0 +1,18 @@
+"""Live GitHub state for an open pull-request, cached by the background sync."""
+type PrLive {
+  """GitHub logins and "org/slug" team identifiers requested to review."""
+  reviewRequests: [String!]!
+  """APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED, or null if unknown."""
+  reviewDecision: String
+  """Aggregate CI rollup from the latest commit:
+  SUCCESS | FAILURE | PENDING | ERROR | EXPECTED, or null if none."""
+  checks: String
+  """True when the PR is in GitHub draft state."""
+  isDraft: Boolean!
+  """MERGEABLE | CONFLICTING | UNKNOWN, or null if GitHub has not computed it."""
+  mergeable: String
+  """When GitHub last updated the PR."""
+  updatedAt: Time!
+  """When this entry was last fetched from GitHub."""
+  fetchedAt: Time!
+}

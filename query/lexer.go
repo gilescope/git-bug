@@ -15,12 +15,22 @@ const (
 	tokenKindSearch
 )
 
+// negPrefix strips a leading `-` or `!` negation prefix and reports whether
+// one was present.
+func negPrefix(s string) (string, bool) {
+	if len(s) > 1 && (s[0] == '-' || s[0] == '!') {
+		return s[1:], true
+	}
+	return s, false
+}
+
 type token struct {
 	kind tokenKind
 
 	// KV and KVV
 	qualifier string
 	value     string
+	negated   bool // true when prefixed with - or !
 
 	// KVV only
 	subQualifier string
@@ -63,12 +73,16 @@ func tokenize(query string) ([]token, error) {
 
 	var tokens []token
 	for _, field := range fields {
-		chunks, err := splitFunc(field, func(r rune) bool { return r == ':' })
+		// Strip leading negation prefix before splitting on ':'.
+		stripped, negated := negPrefix(field)
+		effective := stripped
+
+		chunks, err := splitFunc(effective, func(r rune) bool { return r == ':' })
 		if err != nil {
 			return nil, err
 		}
 
-		if strings.HasPrefix(field, ":") || strings.HasSuffix(field, ":") {
+		if strings.HasPrefix(effective, ":") || strings.HasSuffix(effective, ":") {
 			return nil, fmt.Errorf("empty qualifier or value")
 		}
 
@@ -81,14 +95,18 @@ func tokenize(query string) ([]token, error) {
 		}
 
 		switch len(chunks) {
-		case 1: // full text search
+		case 1: // full text search (negation not meaningful for free-text)
 			tokens = append(tokens, newTokenSearch(chunks[0]))
 
 		case 2: // KV
-			tokens = append(tokens, newTokenKV(chunks[0], chunks[1]))
+			t := newTokenKV(chunks[0], chunks[1])
+			t.negated = negated
+			tokens = append(tokens, t)
 
 		case 3: // KVV
-			tokens = append(tokens, newTokenKVV(chunks[0], chunks[1], chunks[2]))
+			t := newTokenKVV(chunks[0], chunks[1], chunks[2])
+			t.negated = negated
+			tokens = append(tokens, t)
 
 		default:
 			return nil, fmt.Errorf("can't tokenize \"%s\": too many separators", field)

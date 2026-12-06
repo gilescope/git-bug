@@ -35,9 +35,22 @@ type Config struct {
 }
 
 type ResolverRoot interface {
+	Board() BoardResolver
+	BoardAddItemDraftOperation() BoardAddItemDraftOperationResolver
+	BoardAddItemEntityOperation() BoardAddItemEntityOperationResolver
+	BoardColumn() BoardColumnResolver
+	BoardCreateOperation() BoardCreateOperationResolver
+	BoardItemBug() BoardItemBugResolver
+	BoardItemDraft() BoardItemDraftResolver
+	BoardSetDescriptionOperation() BoardSetDescriptionOperationResolver
+	BoardSetTitleOperation() BoardSetTitleOperationResolver
 	Bug() BugResolver
 	BugAddCommentOperation() BugAddCommentOperationResolver
 	BugAddCommentTimelineItem() BugAddCommentTimelineItemResolver
+	BugAddReviewCommentOperation() BugAddReviewCommentOperationResolver
+	BugAddReviewCommentTimelineItem() BugAddReviewCommentTimelineItemResolver
+	BugAddReviewOperation() BugAddReviewOperationResolver
+	BugAddReviewTimelineItem() BugAddReviewTimelineItemResolver
 	BugComment() BugCommentResolver
 	BugCommentHistoryStep() BugCommentHistoryStepResolver
 	BugCreateOperation() BugCreateOperationResolver
@@ -49,6 +62,8 @@ type ResolverRoot interface {
 	BugSetStatusTimelineItem() BugSetStatusTimelineItemResolver
 	BugSetTitleOperation() BugSetTitleOperationResolver
 	BugSetTitleTimelineItem() BugSetTitleTimelineItemResolver
+	BugUpdateHeadOperation() BugUpdateHeadOperationResolver
+	BugUpdateHeadTimelineItem() BugUpdateHeadTimelineItemResolver
 	Color() ColorResolver
 	GitCommit() GitCommitResolver
 	GitRef() GitRefResolver
@@ -58,6 +73,8 @@ type ResolverRoot interface {
 	Mutation() MutationResolver
 	Query() QueryResolver
 	Repository() RepositoryResolver
+	Review() ReviewResolver
+	ReviewComment() ReviewCommentResolver
 	Subscription() SubscriptionResolver
 }
 
@@ -65,17 +82,135 @@ type DirectiveRoot struct {
 }
 
 type ComplexityRoot struct {
+	Board struct {
+		Actors      func(childComplexity int, after *string, before *string, first *int, last *int) int
+		Columns     func(childComplexity int, after *string, before *string, first *int, last *int) int
+		CreatedAt   func(childComplexity int) int
+		Description func(childComplexity int) int
+		HumanID     func(childComplexity int) int
+		Id          func(childComplexity int) int
+		LastEdit    func(childComplexity int) int
+		Operations  func(childComplexity int, after *string, before *string, first *int, last *int) int
+		Title       func(childComplexity int) int
+	}
+
+	BoardAddItemDraftOperation struct {
+		Author   func(childComplexity int) int
+		ColumnId func(childComplexity int) int
+		Id       func(childComplexity int) int
+		Time     func(childComplexity int) int
+		Title    func(childComplexity int) int
+	}
+
+	BoardAddItemEntityOperation struct {
+		Author     func(childComplexity int) int
+		ColumnId   func(childComplexity int) int
+		EntityId   func(childComplexity int) int
+		EntityType func(childComplexity int) int
+		Id         func(childComplexity int) int
+		Time       func(childComplexity int) int
+	}
+
+	BoardColumn struct {
+		CombinedId func(childComplexity int) int
+		Items      func(childComplexity int, after *string, before *string, first *int, last *int) int
+		Name       func(childComplexity int) int
+	}
+
+	BoardColumnConnection struct {
+		Edges      func(childComplexity int) int
+		Nodes      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	BoardColumnEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	BoardConnection struct {
+		Edges      func(childComplexity int) int
+		Nodes      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	BoardCreateOperation struct {
+		Author      func(childComplexity int) int
+		Columns     func(childComplexity int) int
+		Description func(childComplexity int) int
+		Id          func(childComplexity int) int
+		Time        func(childComplexity int) int
+		Title       func(childComplexity int) int
+	}
+
+	BoardEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	BoardItemBug struct {
+		Author     func(childComplexity int) int
+		CombinedId func(childComplexity int) int
+		Labels     func(childComplexity int) int
+		Title      func(childComplexity int) int
+	}
+
+	BoardItemConnection struct {
+		Edges      func(childComplexity int) int
+		Nodes      func(childComplexity int) int
+		PageInfo   func(childComplexity int) int
+		TotalCount func(childComplexity int) int
+	}
+
+	BoardItemDraft struct {
+		Author     func(childComplexity int) int
+		CombinedId func(childComplexity int) int
+		Labels     func(childComplexity int) int
+		Title      func(childComplexity int) int
+	}
+
+	BoardItemEdge struct {
+		Cursor func(childComplexity int) int
+		Node   func(childComplexity int) int
+	}
+
+	BoardSetDescriptionOperation struct {
+		Author      func(childComplexity int) int
+		Description func(childComplexity int) int
+		Id          func(childComplexity int) int
+		Time        func(childComplexity int) int
+		Was         func(childComplexity int) int
+	}
+
+	BoardSetTitleOperation struct {
+		Author func(childComplexity int) int
+		Id     func(childComplexity int) int
+		Time   func(childComplexity int) int
+		Title  func(childComplexity int) int
+		Was    func(childComplexity int) int
+	}
+
 	Bug struct {
 		Actors       func(childComplexity int, after *string, before *string, first *int, last *int) int
 		Author       func(childComplexity int) int
+		BaseRef      func(childComplexity int) int
 		Comments     func(childComplexity int, after *string, before *string, first *int, last *int) int
 		CreatedAt    func(childComplexity int) int
+		HeadCommit   func(childComplexity int) int
+		HeadRef      func(childComplexity int) int
 		HumanID      func(childComplexity int) int
 		Id           func(childComplexity int) int
+		Kind         func(childComplexity int) int
 		Labels       func(childComplexity int) int
 		LastEdit     func(childComplexity int) int
+		Live         func(childComplexity int) int
+		MergeCommit  func(childComplexity int) int
 		Operations   func(childComplexity int, after *string, before *string, first *int, last *int) int
+		OriginUrl    func(childComplexity int) int
 		Participants func(childComplexity int, after *string, before *string, first *int, last *int) int
+		Reviews      func(childComplexity int) int
 		Status       func(childComplexity int) int
 		Timeline     func(childComplexity int, after *string, before *string, first *int, last *int) int
 		Title        func(childComplexity int) int
@@ -121,6 +256,50 @@ type ComplexityRoot struct {
 		MessageIsEmpty func(childComplexity int) int
 	}
 
+	BugAddReviewCommentOperation struct {
+		Author     func(childComplexity int) int
+		Body       func(childComplexity int) int
+		CommitHash func(childComplexity int) int
+		EndLine    func(childComplexity int) int
+		Id         func(childComplexity int) int
+		Path       func(childComplexity int) int
+		ReplyTo    func(childComplexity int) int
+		ReviewId   func(childComplexity int) int
+		StartLine  func(childComplexity int) int
+		Time       func(childComplexity int) int
+	}
+
+	BugAddReviewCommentTimelineItem struct {
+		Author     func(childComplexity int) int
+		Body       func(childComplexity int) int
+		CombinedId func(childComplexity int) int
+		CommitHash func(childComplexity int) int
+		EndLine    func(childComplexity int) int
+		Path       func(childComplexity int) int
+		ReplyTo    func(childComplexity int) int
+		ReviewId   func(childComplexity int) int
+		StartLine  func(childComplexity int) int
+		UnixTime   func(childComplexity int) int
+	}
+
+	BugAddReviewOperation struct {
+		Author     func(childComplexity int) int
+		Body       func(childComplexity int) int
+		CommitHash func(childComplexity int) int
+		Id         func(childComplexity int) int
+		State      func(childComplexity int) int
+		Time       func(childComplexity int) int
+	}
+
+	BugAddReviewTimelineItem struct {
+		Author     func(childComplexity int) int
+		Body       func(childComplexity int) int
+		CombinedId func(childComplexity int) int
+		CommitHash func(childComplexity int) int
+		State      func(childComplexity int) int
+		UnixTime   func(childComplexity int) int
+	}
+
 	BugChangeLabelPayload struct {
 		Bug              func(childComplexity int) int
 		ClientMutationID func(childComplexity int) int
@@ -160,12 +339,17 @@ type ComplexityRoot struct {
 	}
 
 	BugCreateOperation struct {
-		Author  func(childComplexity int) int
-		Files   func(childComplexity int) int
-		Id      func(childComplexity int) int
-		Message func(childComplexity int) int
-		Time    func(childComplexity int) int
-		Title   func(childComplexity int) int
+		Author     func(childComplexity int) int
+		BaseRef    func(childComplexity int) int
+		Draft      func(childComplexity int) int
+		Files      func(childComplexity int) int
+		HeadCommit func(childComplexity int) int
+		HeadRef    func(childComplexity int) int
+		Id         func(childComplexity int) int
+		Kind       func(childComplexity int) int
+		Message    func(childComplexity int) int
+		Time       func(childComplexity int) int
+		Title      func(childComplexity int) int
 	}
 
 	BugCreatePayload struct {
@@ -228,17 +412,19 @@ type ComplexityRoot struct {
 	}
 
 	BugSetStatusOperation struct {
-		Author func(childComplexity int) int
-		Id     func(childComplexity int) int
-		Status func(childComplexity int) int
-		Time   func(childComplexity int) int
+		Author      func(childComplexity int) int
+		Id          func(childComplexity int) int
+		MergeCommit func(childComplexity int) int
+		Status      func(childComplexity int) int
+		Time        func(childComplexity int) int
 	}
 
 	BugSetStatusTimelineItem struct {
-		Author     func(childComplexity int) int
-		CombinedId func(childComplexity int) int
-		Date       func(childComplexity int) int
-		Status     func(childComplexity int) int
+		Author      func(childComplexity int) int
+		CombinedId  func(childComplexity int) int
+		Date        func(childComplexity int) int
+		MergeCommit func(childComplexity int) int
+		Status      func(childComplexity int) int
 	}
 
 	BugSetTitleOperation struct {
@@ -285,6 +471,22 @@ type ComplexityRoot struct {
 	BugTimelineItemEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	BugUpdateHeadOperation struct {
+		Author         func(childComplexity int) int
+		Id             func(childComplexity int) int
+		NewCommit      func(childComplexity int) int
+		PreviousCommit func(childComplexity int) int
+		Time           func(childComplexity int) int
+	}
+
+	BugUpdateHeadTimelineItem struct {
+		Author         func(childComplexity int) int
+		CombinedId     func(childComplexity int) int
+		NewCommit      func(childComplexity int) int
+		PreviousCommit func(childComplexity int) int
+		UnixTime       func(childComplexity int) int
 	}
 
 	Color struct {
@@ -469,15 +671,29 @@ type ComplexityRoot struct {
 		StartCursor     func(childComplexity int) int
 	}
 
+	PrLive struct {
+		Checks         func(childComplexity int) int
+		FetchedAt      func(childComplexity int) int
+		IsDraft        func(childComplexity int) int
+		Mergeable      func(childComplexity int) int
+		ReviewDecision func(childComplexity int) int
+		ReviewRequests func(childComplexity int) int
+		UpdatedAt      func(childComplexity int) int
+	}
+
 	Query struct {
+		GithubViewer func(childComplexity int) int
 		Repositories func(childComplexity int, after *string, before *string, first *int, last *int) int
 		Repository   func(childComplexity int, ref *string) int
 	}
 
 	Repository struct {
+		AllBoards     func(childComplexity int, after *string, before *string, first *int, last *int, query *string) int
 		AllBugs       func(childComplexity int, after *string, before *string, first *int, last *int, query *string) int
 		AllIdentities func(childComplexity int, after *string, before *string, first *int, last *int) int
+		Archived      func(childComplexity int) int
 		Blob          func(childComplexity int, ref string, path string) int
+		Board         func(childComplexity int, prefix string) int
 		Bug           func(childComplexity int, prefix string) int
 		Commit        func(childComplexity int, hash string) int
 		Commits       func(childComplexity int, after *string, first *int, ref string, path *string, since *time.Time, until *time.Time) int
@@ -501,6 +717,28 @@ type ComplexityRoot struct {
 	RepositoryEdge struct {
 		Cursor func(childComplexity int) int
 		Node   func(childComplexity int) int
+	}
+
+	Review struct {
+		Author     func(childComplexity int) int
+		Body       func(childComplexity int) int
+		CombinedId func(childComplexity int) int
+		Comments   func(childComplexity int) int
+		CommitHash func(childComplexity int) int
+		CreatedAt  func(childComplexity int) int
+		State      func(childComplexity int) int
+	}
+
+	ReviewComment struct {
+		Author     func(childComplexity int) int
+		Body       func(childComplexity int) int
+		CombinedId func(childComplexity int) int
+		CommitHash func(childComplexity int) int
+		CreatedAt  func(childComplexity int) int
+		EndLine    func(childComplexity int) int
+		Path       func(childComplexity int) int
+		ReplyTo    func(childComplexity int) int
+		StartLine  func(childComplexity int) int
 	}
 
 	Subscription struct {
@@ -529,6 +767,481 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 	_ = ec
 	switch typeName + "." + field {
 
+	case "Board.actors":
+		if e.complexity.Board.Actors == nil {
+			break
+		}
+
+		args, err := ec.field_Board_actors_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Board.Actors(childComplexity, args["after"].(*string), args["before"].(*string), args["first"].(*int), args["last"].(*int)), true
+
+	case "Board.columns":
+		if e.complexity.Board.Columns == nil {
+			break
+		}
+
+		args, err := ec.field_Board_columns_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Board.Columns(childComplexity, args["after"].(*string), args["before"].(*string), args["first"].(*int), args["last"].(*int)), true
+
+	case "Board.createdAt":
+		if e.complexity.Board.CreatedAt == nil {
+			break
+		}
+
+		return e.complexity.Board.CreatedAt(childComplexity), true
+
+	case "Board.description":
+		if e.complexity.Board.Description == nil {
+			break
+		}
+
+		return e.complexity.Board.Description(childComplexity), true
+
+	case "Board.humanId":
+		if e.complexity.Board.HumanID == nil {
+			break
+		}
+
+		return e.complexity.Board.HumanID(childComplexity), true
+
+	case "Board.id":
+		if e.complexity.Board.Id == nil {
+			break
+		}
+
+		return e.complexity.Board.Id(childComplexity), true
+
+	case "Board.lastEdit":
+		if e.complexity.Board.LastEdit == nil {
+			break
+		}
+
+		return e.complexity.Board.LastEdit(childComplexity), true
+
+	case "Board.operations":
+		if e.complexity.Board.Operations == nil {
+			break
+		}
+
+		args, err := ec.field_Board_operations_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Board.Operations(childComplexity, args["after"].(*string), args["before"].(*string), args["first"].(*int), args["last"].(*int)), true
+
+	case "Board.title":
+		if e.complexity.Board.Title == nil {
+			break
+		}
+
+		return e.complexity.Board.Title(childComplexity), true
+
+	case "BoardAddItemDraftOperation.author":
+		if e.complexity.BoardAddItemDraftOperation.Author == nil {
+			break
+		}
+
+		return e.complexity.BoardAddItemDraftOperation.Author(childComplexity), true
+
+	case "BoardAddItemDraftOperation.columnId":
+		if e.complexity.BoardAddItemDraftOperation.ColumnId == nil {
+			break
+		}
+
+		return e.complexity.BoardAddItemDraftOperation.ColumnId(childComplexity), true
+
+	case "BoardAddItemDraftOperation.id":
+		if e.complexity.BoardAddItemDraftOperation.Id == nil {
+			break
+		}
+
+		return e.complexity.BoardAddItemDraftOperation.Id(childComplexity), true
+
+	case "BoardAddItemDraftOperation.date":
+		if e.complexity.BoardAddItemDraftOperation.Time == nil {
+			break
+		}
+
+		return e.complexity.BoardAddItemDraftOperation.Time(childComplexity), true
+
+	case "BoardAddItemDraftOperation.title":
+		if e.complexity.BoardAddItemDraftOperation.Title == nil {
+			break
+		}
+
+		return e.complexity.BoardAddItemDraftOperation.Title(childComplexity), true
+
+	case "BoardAddItemEntityOperation.author":
+		if e.complexity.BoardAddItemEntityOperation.Author == nil {
+			break
+		}
+
+		return e.complexity.BoardAddItemEntityOperation.Author(childComplexity), true
+
+	case "BoardAddItemEntityOperation.columnId":
+		if e.complexity.BoardAddItemEntityOperation.ColumnId == nil {
+			break
+		}
+
+		return e.complexity.BoardAddItemEntityOperation.ColumnId(childComplexity), true
+
+	case "BoardAddItemEntityOperation.entityId":
+		if e.complexity.BoardAddItemEntityOperation.EntityId == nil {
+			break
+		}
+
+		return e.complexity.BoardAddItemEntityOperation.EntityId(childComplexity), true
+
+	case "BoardAddItemEntityOperation.entityType":
+		if e.complexity.BoardAddItemEntityOperation.EntityType == nil {
+			break
+		}
+
+		return e.complexity.BoardAddItemEntityOperation.EntityType(childComplexity), true
+
+	case "BoardAddItemEntityOperation.id":
+		if e.complexity.BoardAddItemEntityOperation.Id == nil {
+			break
+		}
+
+		return e.complexity.BoardAddItemEntityOperation.Id(childComplexity), true
+
+	case "BoardAddItemEntityOperation.date":
+		if e.complexity.BoardAddItemEntityOperation.Time == nil {
+			break
+		}
+
+		return e.complexity.BoardAddItemEntityOperation.Time(childComplexity), true
+
+	case "BoardColumn.id":
+		if e.complexity.BoardColumn.CombinedId == nil {
+			break
+		}
+
+		return e.complexity.BoardColumn.CombinedId(childComplexity), true
+
+	case "BoardColumn.items":
+		if e.complexity.BoardColumn.Items == nil {
+			break
+		}
+
+		args, err := ec.field_BoardColumn_items_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.BoardColumn.Items(childComplexity, args["after"].(*string), args["before"].(*string), args["first"].(*int), args["last"].(*int)), true
+
+	case "BoardColumn.name":
+		if e.complexity.BoardColumn.Name == nil {
+			break
+		}
+
+		return e.complexity.BoardColumn.Name(childComplexity), true
+
+	case "BoardColumnConnection.edges":
+		if e.complexity.BoardColumnConnection.Edges == nil {
+			break
+		}
+
+		return e.complexity.BoardColumnConnection.Edges(childComplexity), true
+
+	case "BoardColumnConnection.nodes":
+		if e.complexity.BoardColumnConnection.Nodes == nil {
+			break
+		}
+
+		return e.complexity.BoardColumnConnection.Nodes(childComplexity), true
+
+	case "BoardColumnConnection.pageInfo":
+		if e.complexity.BoardColumnConnection.PageInfo == nil {
+			break
+		}
+
+		return e.complexity.BoardColumnConnection.PageInfo(childComplexity), true
+
+	case "BoardColumnConnection.totalCount":
+		if e.complexity.BoardColumnConnection.TotalCount == nil {
+			break
+		}
+
+		return e.complexity.BoardColumnConnection.TotalCount(childComplexity), true
+
+	case "BoardColumnEdge.cursor":
+		if e.complexity.BoardColumnEdge.Cursor == nil {
+			break
+		}
+
+		return e.complexity.BoardColumnEdge.Cursor(childComplexity), true
+
+	case "BoardColumnEdge.node":
+		if e.complexity.BoardColumnEdge.Node == nil {
+			break
+		}
+
+		return e.complexity.BoardColumnEdge.Node(childComplexity), true
+
+	case "BoardConnection.edges":
+		if e.complexity.BoardConnection.Edges == nil {
+			break
+		}
+
+		return e.complexity.BoardConnection.Edges(childComplexity), true
+
+	case "BoardConnection.nodes":
+		if e.complexity.BoardConnection.Nodes == nil {
+			break
+		}
+
+		return e.complexity.BoardConnection.Nodes(childComplexity), true
+
+	case "BoardConnection.pageInfo":
+		if e.complexity.BoardConnection.PageInfo == nil {
+			break
+		}
+
+		return e.complexity.BoardConnection.PageInfo(childComplexity), true
+
+	case "BoardConnection.totalCount":
+		if e.complexity.BoardConnection.TotalCount == nil {
+			break
+		}
+
+		return e.complexity.BoardConnection.TotalCount(childComplexity), true
+
+	case "BoardCreateOperation.author":
+		if e.complexity.BoardCreateOperation.Author == nil {
+			break
+		}
+
+		return e.complexity.BoardCreateOperation.Author(childComplexity), true
+
+	case "BoardCreateOperation.columns":
+		if e.complexity.BoardCreateOperation.Columns == nil {
+			break
+		}
+
+		return e.complexity.BoardCreateOperation.Columns(childComplexity), true
+
+	case "BoardCreateOperation.description":
+		if e.complexity.BoardCreateOperation.Description == nil {
+			break
+		}
+
+		return e.complexity.BoardCreateOperation.Description(childComplexity), true
+
+	case "BoardCreateOperation.id":
+		if e.complexity.BoardCreateOperation.Id == nil {
+			break
+		}
+
+		return e.complexity.BoardCreateOperation.Id(childComplexity), true
+
+	case "BoardCreateOperation.date":
+		if e.complexity.BoardCreateOperation.Time == nil {
+			break
+		}
+
+		return e.complexity.BoardCreateOperation.Time(childComplexity), true
+
+	case "BoardCreateOperation.title":
+		if e.complexity.BoardCreateOperation.Title == nil {
+			break
+		}
+
+		return e.complexity.BoardCreateOperation.Title(childComplexity), true
+
+	case "BoardEdge.cursor":
+		if e.complexity.BoardEdge.Cursor == nil {
+			break
+		}
+
+		return e.complexity.BoardEdge.Cursor(childComplexity), true
+
+	case "BoardEdge.node":
+		if e.complexity.BoardEdge.Node == nil {
+			break
+		}
+
+		return e.complexity.BoardEdge.Node(childComplexity), true
+
+	case "BoardItemBug.author":
+		if e.complexity.BoardItemBug.Author == nil {
+			break
+		}
+
+		return e.complexity.BoardItemBug.Author(childComplexity), true
+
+	case "BoardItemBug.id":
+		if e.complexity.BoardItemBug.CombinedId == nil {
+			break
+		}
+
+		return e.complexity.BoardItemBug.CombinedId(childComplexity), true
+
+	case "BoardItemBug.labels":
+		if e.complexity.BoardItemBug.Labels == nil {
+			break
+		}
+
+		return e.complexity.BoardItemBug.Labels(childComplexity), true
+
+	case "BoardItemBug.title":
+		if e.complexity.BoardItemBug.Title == nil {
+			break
+		}
+
+		return e.complexity.BoardItemBug.Title(childComplexity), true
+
+	case "BoardItemConnection.edges":
+		if e.complexity.BoardItemConnection.Edges == nil {
+			break
+		}
+
+		return e.complexity.BoardItemConnection.Edges(childComplexity), true
+
+	case "BoardItemConnection.nodes":
+		if e.complexity.BoardItemConnection.Nodes == nil {
+			break
+		}
+
+		return e.complexity.BoardItemConnection.Nodes(childComplexity), true
+
+	case "BoardItemConnection.pageInfo":
+		if e.complexity.BoardItemConnection.PageInfo == nil {
+			break
+		}
+
+		return e.complexity.BoardItemConnection.PageInfo(childComplexity), true
+
+	case "BoardItemConnection.totalCount":
+		if e.complexity.BoardItemConnection.TotalCount == nil {
+			break
+		}
+
+		return e.complexity.BoardItemConnection.TotalCount(childComplexity), true
+
+	case "BoardItemDraft.author":
+		if e.complexity.BoardItemDraft.Author == nil {
+			break
+		}
+
+		return e.complexity.BoardItemDraft.Author(childComplexity), true
+
+	case "BoardItemDraft.id":
+		if e.complexity.BoardItemDraft.CombinedId == nil {
+			break
+		}
+
+		return e.complexity.BoardItemDraft.CombinedId(childComplexity), true
+
+	case "BoardItemDraft.labels":
+		if e.complexity.BoardItemDraft.Labels == nil {
+			break
+		}
+
+		return e.complexity.BoardItemDraft.Labels(childComplexity), true
+
+	case "BoardItemDraft.title":
+		if e.complexity.BoardItemDraft.Title == nil {
+			break
+		}
+
+		return e.complexity.BoardItemDraft.Title(childComplexity), true
+
+	case "BoardItemEdge.cursor":
+		if e.complexity.BoardItemEdge.Cursor == nil {
+			break
+		}
+
+		return e.complexity.BoardItemEdge.Cursor(childComplexity), true
+
+	case "BoardItemEdge.node":
+		if e.complexity.BoardItemEdge.Node == nil {
+			break
+		}
+
+		return e.complexity.BoardItemEdge.Node(childComplexity), true
+
+	case "BoardSetDescriptionOperation.author":
+		if e.complexity.BoardSetDescriptionOperation.Author == nil {
+			break
+		}
+
+		return e.complexity.BoardSetDescriptionOperation.Author(childComplexity), true
+
+	case "BoardSetDescriptionOperation.description":
+		if e.complexity.BoardSetDescriptionOperation.Description == nil {
+			break
+		}
+
+		return e.complexity.BoardSetDescriptionOperation.Description(childComplexity), true
+
+	case "BoardSetDescriptionOperation.id":
+		if e.complexity.BoardSetDescriptionOperation.Id == nil {
+			break
+		}
+
+		return e.complexity.BoardSetDescriptionOperation.Id(childComplexity), true
+
+	case "BoardSetDescriptionOperation.date":
+		if e.complexity.BoardSetDescriptionOperation.Time == nil {
+			break
+		}
+
+		return e.complexity.BoardSetDescriptionOperation.Time(childComplexity), true
+
+	case "BoardSetDescriptionOperation.was":
+		if e.complexity.BoardSetDescriptionOperation.Was == nil {
+			break
+		}
+
+		return e.complexity.BoardSetDescriptionOperation.Was(childComplexity), true
+
+	case "BoardSetTitleOperation.author":
+		if e.complexity.BoardSetTitleOperation.Author == nil {
+			break
+		}
+
+		return e.complexity.BoardSetTitleOperation.Author(childComplexity), true
+
+	case "BoardSetTitleOperation.id":
+		if e.complexity.BoardSetTitleOperation.Id == nil {
+			break
+		}
+
+		return e.complexity.BoardSetTitleOperation.Id(childComplexity), true
+
+	case "BoardSetTitleOperation.date":
+		if e.complexity.BoardSetTitleOperation.Time == nil {
+			break
+		}
+
+		return e.complexity.BoardSetTitleOperation.Time(childComplexity), true
+
+	case "BoardSetTitleOperation.title":
+		if e.complexity.BoardSetTitleOperation.Title == nil {
+			break
+		}
+
+		return e.complexity.BoardSetTitleOperation.Title(childComplexity), true
+
+	case "BoardSetTitleOperation.was":
+		if e.complexity.BoardSetTitleOperation.Was == nil {
+			break
+		}
+
+		return e.complexity.BoardSetTitleOperation.Was(childComplexity), true
+
 	case "Bug.actors":
 		if e.complexity.Bug.Actors == nil {
 			break
@@ -547,6 +1260,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Bug.Author(childComplexity), true
+
+	case "Bug.baseRef":
+		if e.complexity.Bug.BaseRef == nil {
+			break
+		}
+
+		return e.complexity.Bug.BaseRef(childComplexity), true
 
 	case "Bug.comments":
 		if e.complexity.Bug.Comments == nil {
@@ -567,6 +1287,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Bug.CreatedAt(childComplexity), true
 
+	case "Bug.headCommit":
+		if e.complexity.Bug.HeadCommit == nil {
+			break
+		}
+
+		return e.complexity.Bug.HeadCommit(childComplexity), true
+
+	case "Bug.headRef":
+		if e.complexity.Bug.HeadRef == nil {
+			break
+		}
+
+		return e.complexity.Bug.HeadRef(childComplexity), true
+
 	case "Bug.humanId":
 		if e.complexity.Bug.HumanID == nil {
 			break
@@ -580,6 +1314,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Bug.Id(childComplexity), true
+
+	case "Bug.kind":
+		if e.complexity.Bug.Kind == nil {
+			break
+		}
+
+		return e.complexity.Bug.Kind(childComplexity), true
 
 	case "Bug.labels":
 		if e.complexity.Bug.Labels == nil {
@@ -595,6 +1336,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Bug.LastEdit(childComplexity), true
 
+	case "Bug.live":
+		if e.complexity.Bug.Live == nil {
+			break
+		}
+
+		return e.complexity.Bug.Live(childComplexity), true
+
+	case "Bug.mergeCommit":
+		if e.complexity.Bug.MergeCommit == nil {
+			break
+		}
+
+		return e.complexity.Bug.MergeCommit(childComplexity), true
+
 	case "Bug.operations":
 		if e.complexity.Bug.Operations == nil {
 			break
@@ -607,6 +1362,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Bug.Operations(childComplexity, args["after"].(*string), args["before"].(*string), args["first"].(*int), args["last"].(*int)), true
 
+	case "Bug.originUrl":
+		if e.complexity.Bug.OriginUrl == nil {
+			break
+		}
+
+		return e.complexity.Bug.OriginUrl(childComplexity), true
+
 	case "Bug.participants":
 		if e.complexity.Bug.Participants == nil {
 			break
@@ -618,6 +1380,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Bug.Participants(childComplexity, args["after"].(*string), args["before"].(*string), args["first"].(*int), args["last"].(*int)), true
+
+	case "Bug.reviews":
+		if e.complexity.Bug.Reviews == nil {
+			break
+		}
+
+		return e.complexity.Bug.Reviews(childComplexity), true
 
 	case "Bug.status":
 		if e.complexity.Bug.Status == nil {
@@ -820,6 +1589,230 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.BugAddCommentTimelineItem.MessageIsEmpty(childComplexity), true
 
+	case "BugAddReviewCommentOperation.author":
+		if e.complexity.BugAddReviewCommentOperation.Author == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentOperation.Author(childComplexity), true
+
+	case "BugAddReviewCommentOperation.body":
+		if e.complexity.BugAddReviewCommentOperation.Body == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentOperation.Body(childComplexity), true
+
+	case "BugAddReviewCommentOperation.commitHash":
+		if e.complexity.BugAddReviewCommentOperation.CommitHash == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentOperation.CommitHash(childComplexity), true
+
+	case "BugAddReviewCommentOperation.endLine":
+		if e.complexity.BugAddReviewCommentOperation.EndLine == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentOperation.EndLine(childComplexity), true
+
+	case "BugAddReviewCommentOperation.id":
+		if e.complexity.BugAddReviewCommentOperation.Id == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentOperation.Id(childComplexity), true
+
+	case "BugAddReviewCommentOperation.path":
+		if e.complexity.BugAddReviewCommentOperation.Path == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentOperation.Path(childComplexity), true
+
+	case "BugAddReviewCommentOperation.replyTo":
+		if e.complexity.BugAddReviewCommentOperation.ReplyTo == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentOperation.ReplyTo(childComplexity), true
+
+	case "BugAddReviewCommentOperation.reviewId":
+		if e.complexity.BugAddReviewCommentOperation.ReviewId == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentOperation.ReviewId(childComplexity), true
+
+	case "BugAddReviewCommentOperation.startLine":
+		if e.complexity.BugAddReviewCommentOperation.StartLine == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentOperation.StartLine(childComplexity), true
+
+	case "BugAddReviewCommentOperation.date":
+		if e.complexity.BugAddReviewCommentOperation.Time == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentOperation.Time(childComplexity), true
+
+	case "BugAddReviewCommentTimelineItem.author":
+		if e.complexity.BugAddReviewCommentTimelineItem.Author == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentTimelineItem.Author(childComplexity), true
+
+	case "BugAddReviewCommentTimelineItem.body":
+		if e.complexity.BugAddReviewCommentTimelineItem.Body == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentTimelineItem.Body(childComplexity), true
+
+	case "BugAddReviewCommentTimelineItem.id":
+		if e.complexity.BugAddReviewCommentTimelineItem.CombinedId == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentTimelineItem.CombinedId(childComplexity), true
+
+	case "BugAddReviewCommentTimelineItem.commitHash":
+		if e.complexity.BugAddReviewCommentTimelineItem.CommitHash == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentTimelineItem.CommitHash(childComplexity), true
+
+	case "BugAddReviewCommentTimelineItem.endLine":
+		if e.complexity.BugAddReviewCommentTimelineItem.EndLine == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentTimelineItem.EndLine(childComplexity), true
+
+	case "BugAddReviewCommentTimelineItem.path":
+		if e.complexity.BugAddReviewCommentTimelineItem.Path == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentTimelineItem.Path(childComplexity), true
+
+	case "BugAddReviewCommentTimelineItem.replyTo":
+		if e.complexity.BugAddReviewCommentTimelineItem.ReplyTo == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentTimelineItem.ReplyTo(childComplexity), true
+
+	case "BugAddReviewCommentTimelineItem.reviewId":
+		if e.complexity.BugAddReviewCommentTimelineItem.ReviewId == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentTimelineItem.ReviewId(childComplexity), true
+
+	case "BugAddReviewCommentTimelineItem.startLine":
+		if e.complexity.BugAddReviewCommentTimelineItem.StartLine == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentTimelineItem.StartLine(childComplexity), true
+
+	case "BugAddReviewCommentTimelineItem.date":
+		if e.complexity.BugAddReviewCommentTimelineItem.UnixTime == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewCommentTimelineItem.UnixTime(childComplexity), true
+
+	case "BugAddReviewOperation.author":
+		if e.complexity.BugAddReviewOperation.Author == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewOperation.Author(childComplexity), true
+
+	case "BugAddReviewOperation.body":
+		if e.complexity.BugAddReviewOperation.Body == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewOperation.Body(childComplexity), true
+
+	case "BugAddReviewOperation.commitHash":
+		if e.complexity.BugAddReviewOperation.CommitHash == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewOperation.CommitHash(childComplexity), true
+
+	case "BugAddReviewOperation.id":
+		if e.complexity.BugAddReviewOperation.Id == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewOperation.Id(childComplexity), true
+
+	case "BugAddReviewOperation.state":
+		if e.complexity.BugAddReviewOperation.State == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewOperation.State(childComplexity), true
+
+	case "BugAddReviewOperation.date":
+		if e.complexity.BugAddReviewOperation.Time == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewOperation.Time(childComplexity), true
+
+	case "BugAddReviewTimelineItem.author":
+		if e.complexity.BugAddReviewTimelineItem.Author == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewTimelineItem.Author(childComplexity), true
+
+	case "BugAddReviewTimelineItem.body":
+		if e.complexity.BugAddReviewTimelineItem.Body == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewTimelineItem.Body(childComplexity), true
+
+	case "BugAddReviewTimelineItem.id":
+		if e.complexity.BugAddReviewTimelineItem.CombinedId == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewTimelineItem.CombinedId(childComplexity), true
+
+	case "BugAddReviewTimelineItem.commitHash":
+		if e.complexity.BugAddReviewTimelineItem.CommitHash == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewTimelineItem.CommitHash(childComplexity), true
+
+	case "BugAddReviewTimelineItem.state":
+		if e.complexity.BugAddReviewTimelineItem.State == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewTimelineItem.State(childComplexity), true
+
+	case "BugAddReviewTimelineItem.date":
+		if e.complexity.BugAddReviewTimelineItem.UnixTime == nil {
+			break
+		}
+
+		return e.complexity.BugAddReviewTimelineItem.UnixTime(childComplexity), true
+
 	case "BugChangeLabelPayload.bug":
 		if e.complexity.BugChangeLabelPayload.Bug == nil {
 			break
@@ -967,6 +1960,20 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.BugCreateOperation.Author(childComplexity), true
 
+	case "BugCreateOperation.baseRef":
+		if e.complexity.BugCreateOperation.BaseRef == nil {
+			break
+		}
+
+		return e.complexity.BugCreateOperation.BaseRef(childComplexity), true
+
+	case "BugCreateOperation.draft":
+		if e.complexity.BugCreateOperation.Draft == nil {
+			break
+		}
+
+		return e.complexity.BugCreateOperation.Draft(childComplexity), true
+
 	case "BugCreateOperation.files":
 		if e.complexity.BugCreateOperation.Files == nil {
 			break
@@ -974,12 +1981,33 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.BugCreateOperation.Files(childComplexity), true
 
+	case "BugCreateOperation.headCommit":
+		if e.complexity.BugCreateOperation.HeadCommit == nil {
+			break
+		}
+
+		return e.complexity.BugCreateOperation.HeadCommit(childComplexity), true
+
+	case "BugCreateOperation.headRef":
+		if e.complexity.BugCreateOperation.HeadRef == nil {
+			break
+		}
+
+		return e.complexity.BugCreateOperation.HeadRef(childComplexity), true
+
 	case "BugCreateOperation.id":
 		if e.complexity.BugCreateOperation.Id == nil {
 			break
 		}
 
 		return e.complexity.BugCreateOperation.Id(childComplexity), true
+
+	case "BugCreateOperation.kind":
+		if e.complexity.BugCreateOperation.Kind == nil {
+			break
+		}
+
+		return e.complexity.BugCreateOperation.Kind(childComplexity), true
 
 	case "BugCreateOperation.message":
 		if e.complexity.BugCreateOperation.Message == nil {
@@ -1261,6 +2289,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.BugSetStatusOperation.Id(childComplexity), true
 
+	case "BugSetStatusOperation.mergeCommit":
+		if e.complexity.BugSetStatusOperation.MergeCommit == nil {
+			break
+		}
+
+		return e.complexity.BugSetStatusOperation.MergeCommit(childComplexity), true
+
 	case "BugSetStatusOperation.status":
 		if e.complexity.BugSetStatusOperation.Status == nil {
 			break
@@ -1295,6 +2330,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.BugSetStatusTimelineItem.Date(childComplexity), true
+
+	case "BugSetStatusTimelineItem.mergeCommit":
+		if e.complexity.BugSetStatusTimelineItem.MergeCommit == nil {
+			break
+		}
+
+		return e.complexity.BugSetStatusTimelineItem.MergeCommit(childComplexity), true
 
 	case "BugSetStatusTimelineItem.status":
 		if e.complexity.BugSetStatusTimelineItem.Status == nil {
@@ -1477,6 +2519,76 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.BugTimelineItemEdge.Node(childComplexity), true
+
+	case "BugUpdateHeadOperation.author":
+		if e.complexity.BugUpdateHeadOperation.Author == nil {
+			break
+		}
+
+		return e.complexity.BugUpdateHeadOperation.Author(childComplexity), true
+
+	case "BugUpdateHeadOperation.id":
+		if e.complexity.BugUpdateHeadOperation.Id == nil {
+			break
+		}
+
+		return e.complexity.BugUpdateHeadOperation.Id(childComplexity), true
+
+	case "BugUpdateHeadOperation.newCommit":
+		if e.complexity.BugUpdateHeadOperation.NewCommit == nil {
+			break
+		}
+
+		return e.complexity.BugUpdateHeadOperation.NewCommit(childComplexity), true
+
+	case "BugUpdateHeadOperation.previousCommit":
+		if e.complexity.BugUpdateHeadOperation.PreviousCommit == nil {
+			break
+		}
+
+		return e.complexity.BugUpdateHeadOperation.PreviousCommit(childComplexity), true
+
+	case "BugUpdateHeadOperation.date":
+		if e.complexity.BugUpdateHeadOperation.Time == nil {
+			break
+		}
+
+		return e.complexity.BugUpdateHeadOperation.Time(childComplexity), true
+
+	case "BugUpdateHeadTimelineItem.author":
+		if e.complexity.BugUpdateHeadTimelineItem.Author == nil {
+			break
+		}
+
+		return e.complexity.BugUpdateHeadTimelineItem.Author(childComplexity), true
+
+	case "BugUpdateHeadTimelineItem.id":
+		if e.complexity.BugUpdateHeadTimelineItem.CombinedId == nil {
+			break
+		}
+
+		return e.complexity.BugUpdateHeadTimelineItem.CombinedId(childComplexity), true
+
+	case "BugUpdateHeadTimelineItem.newCommit":
+		if e.complexity.BugUpdateHeadTimelineItem.NewCommit == nil {
+			break
+		}
+
+		return e.complexity.BugUpdateHeadTimelineItem.NewCommit(childComplexity), true
+
+	case "BugUpdateHeadTimelineItem.previousCommit":
+		if e.complexity.BugUpdateHeadTimelineItem.PreviousCommit == nil {
+			break
+		}
+
+		return e.complexity.BugUpdateHeadTimelineItem.PreviousCommit(childComplexity), true
+
+	case "BugUpdateHeadTimelineItem.date":
+		if e.complexity.BugUpdateHeadTimelineItem.UnixTime == nil {
+			break
+		}
+
+		return e.complexity.BugUpdateHeadTimelineItem.UnixTime(childComplexity), true
 
 	case "Color.B":
 		if e.complexity.Color.B == nil {
@@ -2261,6 +3373,62 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.PageInfo.StartCursor(childComplexity), true
 
+	case "PrLive.checks":
+		if e.complexity.PrLive.Checks == nil {
+			break
+		}
+
+		return e.complexity.PrLive.Checks(childComplexity), true
+
+	case "PrLive.fetchedAt":
+		if e.complexity.PrLive.FetchedAt == nil {
+			break
+		}
+
+		return e.complexity.PrLive.FetchedAt(childComplexity), true
+
+	case "PrLive.isDraft":
+		if e.complexity.PrLive.IsDraft == nil {
+			break
+		}
+
+		return e.complexity.PrLive.IsDraft(childComplexity), true
+
+	case "PrLive.mergeable":
+		if e.complexity.PrLive.Mergeable == nil {
+			break
+		}
+
+		return e.complexity.PrLive.Mergeable(childComplexity), true
+
+	case "PrLive.reviewDecision":
+		if e.complexity.PrLive.ReviewDecision == nil {
+			break
+		}
+
+		return e.complexity.PrLive.ReviewDecision(childComplexity), true
+
+	case "PrLive.reviewRequests":
+		if e.complexity.PrLive.ReviewRequests == nil {
+			break
+		}
+
+		return e.complexity.PrLive.ReviewRequests(childComplexity), true
+
+	case "PrLive.updatedAt":
+		if e.complexity.PrLive.UpdatedAt == nil {
+			break
+		}
+
+		return e.complexity.PrLive.UpdatedAt(childComplexity), true
+
+	case "Query.githubViewer":
+		if e.complexity.Query.GithubViewer == nil {
+			break
+		}
+
+		return e.complexity.Query.GithubViewer(childComplexity), true
+
 	case "Query.repositories":
 		if e.complexity.Query.Repositories == nil {
 			break
@@ -2284,6 +3452,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Query.Repository(childComplexity, args["ref"].(*string)), true
+
+	case "Repository.allBoards":
+		if e.complexity.Repository.AllBoards == nil {
+			break
+		}
+
+		args, err := ec.field_Repository_allBoards_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Repository.AllBoards(childComplexity, args["after"].(*string), args["before"].(*string), args["first"].(*int), args["last"].(*int), args["query"].(*string)), true
 
 	case "Repository.allBugs":
 		if e.complexity.Repository.AllBugs == nil {
@@ -2309,6 +3489,13 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.complexity.Repository.AllIdentities(childComplexity, args["after"].(*string), args["before"].(*string), args["first"].(*int), args["last"].(*int)), true
 
+	case "Repository.archived":
+		if e.complexity.Repository.Archived == nil {
+			break
+		}
+
+		return e.complexity.Repository.Archived(childComplexity), true
+
 	case "Repository.blob":
 		if e.complexity.Repository.Blob == nil {
 			break
@@ -2320,6 +3507,18 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.Repository.Blob(childComplexity, args["ref"].(string), args["path"].(string)), true
+
+	case "Repository.board":
+		if e.complexity.Repository.Board == nil {
+			break
+		}
+
+		args, err := ec.field_Repository_board_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.complexity.Repository.Board(childComplexity, args["prefix"].(string)), true
 
 	case "Repository.bug":
 		if e.complexity.Repository.Bug == nil {
@@ -2479,6 +3678,118 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.complexity.RepositoryEdge.Node(childComplexity), true
+
+	case "Review.author":
+		if e.complexity.Review.Author == nil {
+			break
+		}
+
+		return e.complexity.Review.Author(childComplexity), true
+
+	case "Review.body":
+		if e.complexity.Review.Body == nil {
+			break
+		}
+
+		return e.complexity.Review.Body(childComplexity), true
+
+	case "Review.id":
+		if e.complexity.Review.CombinedId == nil {
+			break
+		}
+
+		return e.complexity.Review.CombinedId(childComplexity), true
+
+	case "Review.comments":
+		if e.complexity.Review.Comments == nil {
+			break
+		}
+
+		return e.complexity.Review.Comments(childComplexity), true
+
+	case "Review.commitHash":
+		if e.complexity.Review.CommitHash == nil {
+			break
+		}
+
+		return e.complexity.Review.CommitHash(childComplexity), true
+
+	case "Review.createdAt":
+		if e.complexity.Review.CreatedAt == nil {
+			break
+		}
+
+		return e.complexity.Review.CreatedAt(childComplexity), true
+
+	case "Review.state":
+		if e.complexity.Review.State == nil {
+			break
+		}
+
+		return e.complexity.Review.State(childComplexity), true
+
+	case "ReviewComment.author":
+		if e.complexity.ReviewComment.Author == nil {
+			break
+		}
+
+		return e.complexity.ReviewComment.Author(childComplexity), true
+
+	case "ReviewComment.body":
+		if e.complexity.ReviewComment.Body == nil {
+			break
+		}
+
+		return e.complexity.ReviewComment.Body(childComplexity), true
+
+	case "ReviewComment.id":
+		if e.complexity.ReviewComment.CombinedId == nil {
+			break
+		}
+
+		return e.complexity.ReviewComment.CombinedId(childComplexity), true
+
+	case "ReviewComment.commitHash":
+		if e.complexity.ReviewComment.CommitHash == nil {
+			break
+		}
+
+		return e.complexity.ReviewComment.CommitHash(childComplexity), true
+
+	case "ReviewComment.createdAt":
+		if e.complexity.ReviewComment.CreatedAt == nil {
+			break
+		}
+
+		return e.complexity.ReviewComment.CreatedAt(childComplexity), true
+
+	case "ReviewComment.endLine":
+		if e.complexity.ReviewComment.EndLine == nil {
+			break
+		}
+
+		return e.complexity.ReviewComment.EndLine(childComplexity), true
+
+	case "ReviewComment.path":
+		if e.complexity.ReviewComment.Path == nil {
+			break
+		}
+
+		return e.complexity.ReviewComment.Path(childComplexity), true
+
+	case "ReviewComment.replyTo":
+		if e.complexity.ReviewComment.ReplyTo == nil {
+			break
+		}
+
+		return e.complexity.ReviewComment.ReplyTo(childComplexity), true
+
+	case "ReviewComment.startLine":
+		if e.complexity.ReviewComment.StartLine == nil {
+			break
+		}
+
+		return e.complexity.ReviewComment.StartLine(childComplexity), true
 
 	case "Subscription.allEvents":
 		if e.complexity.Subscription.AllEvents == nil {
@@ -2647,17 +3958,256 @@ func (ec *executionContext) introspectType(name string) (*introspection.Type, er
 }
 
 var sources = []*ast.Source{
+	{Name: "../schema/board.graphql", Input: `type Board
+@goModel(model: "github.com/git-bug/git-bug/api/graphql/models.BoardWrapper") {
+
+    """The identifier for this board"""
+    id: ID!
+    """The human version (truncated) identifier for this board"""
+    humanId: String!
+
+    createdAt: Time!
+    lastEdit: Time!
+
+    title: String!
+    description: String!
+
+    columns(
+        """Returns the elements in the list that come after the specified cursor."""
+        after: String
+        """Returns the elements in the list that come before the specified cursor."""
+        before: String
+        """Returns the first _n_ elements from the list."""
+        first: Int
+        """Returns the last _n_ elements from the list."""
+        last: Int
+    ): BoardColumnConnection!
+
+    """The actors of the board. Actors are Identity that have interacted with the board."""
+    actors(
+        """Returns the elements in the list that come after the specified cursor."""
+        after: String
+        """Returns the elements in the list that come before the specified cursor."""
+        before: String
+        """Returns the first _n_ elements from the list."""
+        first: Int
+        """Returns the last _n_ elements from the list."""
+        last: Int
+    ): IdentityConnection!
+
+    operations(
+        """Returns the elements in the list that come after the specified cursor."""
+        after: String
+        """Returns the elements in the list that come before the specified cursor."""
+        before: String
+        """Returns the first _n_ elements from the list."""
+        first: Int
+        """Returns the last _n_ elements from the list."""
+        last: Int
+    ): OperationConnection!
+}
+
+"""The connection type for Board."""
+type BoardConnection {
+    """A list of edges."""
+    edges: [BoardEdge!]!
+    nodes: [Board!]!
+    """Information to aid in pagination."""
+    pageInfo: PageInfo!
+    """Identifies the total count of items in the connection."""
+    totalCount: Int!
+}
+
+"""An edge in a connection."""
+type BoardEdge {
+    """A cursor for use in pagination."""
+    cursor: String!
+    """The item at the end of the edge."""
+    node: Board!
+}
+`, BuiltIn: false},
+	{Name: "../schema/board_columns.graphql", Input: `"""Represents a column on a Board."""
+type BoardColumn
+@goModel(model: "github.com/git-bug/git-bug/entities/board.Column") {
+    id: CombinedId! @goField(name: "CombinedId")
+
+    name: String!
+
+    items(
+        """Returns the elements in the list that come after the specified cursor."""
+        after: String
+        """Returns the elements in the list that come before the specified cursor."""
+        before: String
+        """Returns the first _n_ elements from the list."""
+        first: Int
+        """Returns the last _n_ elements from the list."""
+        last: Int
+    ): BoardItemConnection!
+}
+
+type BoardColumnConnection {
+    edges: [BoardColumnEdge!]!
+    nodes: [BoardColumn!]!
+    pageInfo: PageInfo!
+    totalCount: Int!
+}
+
+type BoardColumnEdge {
+    cursor: String!
+    node: BoardColumn!
+}
+`, BuiltIn: false},
+	{Name: "../schema/board_item.graphql", Input: `"""Represents an Item on a Board's Column."""
+interface BoardItem
+@goModel(model: "github.com/git-bug/git-bug/entities/board.Item") {
+    """The identifier of the item"""
+    id: CombinedId! @goField(name: "CombinedId")
+    """The item's author."""
+    author: Identity!
+    """The item's title."""
+    title: String!
+    """The item's labels."""
+    labels: [Label!]!
+}
+
+type BoardItemConnection {
+    edges: [BoardItemEdge!]!
+    nodes: [BoardItem!]!
+    pageInfo: PageInfo!
+    totalCount: Int!
+}
+
+type BoardItemEdge {
+    cursor: String!
+    node: BoardItem!
+}
+
+type BoardItemDraft implements BoardItem & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/board.Draft") {
+    """The identifier of the item"""
+    id: CombinedId! @goField(name: "CombinedId")
+    """The item's author."""
+    author: Identity!
+    """The item's title."""
+    title: String!
+    """The item's labels."""
+    labels: [Label!]!
+}
+
+type BoardItemBug implements BoardItem & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/board.BugItem") {
+    """The identifier of the item"""
+    id: CombinedId! @goField(name: "CombinedId")
+    """The item's author."""
+    author: Identity!
+    """The item's title."""
+    title: String!
+    """The item's labels."""
+    labels: [Label!]!
+}
+`, BuiltIn: false},
+	{Name: "../schema/board_operations.graphql", Input: `type BoardCreateOperation implements Operation & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/board.CreateOperation") {
+    """The identifier of the operation"""
+    id: ID!
+    """The author of this object."""
+    author: Identity!
+    """The datetime when this operation was issued."""
+    date: Time! @goField(name: "Time")
+
+    title: String!
+    description: String!
+    columns: [String!]!
+}
+
+type BoardAddItemDraftOperation implements Operation & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/board.AddItemDraftOperation") {
+    """The identifier of the operation"""
+    id: ID!
+    """The author of this object."""
+    author: Identity!
+    """The datetime when this operation was issued."""
+    date: Time! @goField(name: "Time")
+
+    columnId: ID!
+    title: String!
+}
+
+type BoardAddItemEntityOperation implements Operation & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/board.AddItemEntityOperation") {
+    """The identifier of the operation"""
+    id: ID!
+    """The author of this object."""
+    author: Identity!
+    """The datetime when this operation was issued."""
+    date: Time! @goField(name: "Time")
+
+    columnId: ID!
+    entityType: BoardItemEntityType!
+    entityId: ID!
+}
+
+enum BoardItemEntityType {
+    BUG
+}
+
+type BoardSetDescriptionOperation implements Operation & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/board.SetDescriptionOperation") {
+    """The identifier of the operation"""
+    id: ID!
+    """The author of this object."""
+    author: Identity!
+    """The datetime when this operation was issued."""
+    date: Time! @goField(name: "Time")
+
+    description: String!
+    was: String!
+}
+
+type BoardSetTitleOperation implements Operation & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/board.SetTitleOperation") {
+    """The identifier of the operation"""
+    id: ID!
+    """The author of this object."""
+    author: Identity!
+    """The datetime when this operation was issued."""
+    date: Time! @goField(name: "Time")
+
+    title: String!
+    was: String!
+}
+`, BuiltIn: false},
 	{Name: "../schema/bug.graphql", Input: `type Bug implements Authored & Entity {
   """The identifier for this bug"""
   id: ID!
   """The human version (truncated) identifier for this bug"""
   humanId: String!
+  """Distinguishes an issue from a pull-request."""
+  kind: BugKind!
   status: Status!
   title: String!
   labels: [Label!]!
   author: Identity!
   createdAt: Time!
   lastEdit: Time!
+
+  """For pull-requests, the base branch the PR targets. Null for issues."""
+  baseRef: String
+  """For pull-requests, the head branch the PR proposes to merge. Null for issues."""
+  headRef: String
+  """For pull-requests, the current tip of the head branch. Null for issues."""
+  headCommit: String
+  """For merged pull-requests, the merge commit hash. Null otherwise."""
+  mergeCommit: String
+  """For pull-requests, the list of reviews recorded against the PR."""
+  reviews: [Review!]!
+  """For bugs imported from an external tracker, the URL on that tracker
+  (e.g. https://github.com/OWNER/REPO/issues/123). Null for native bugs."""
+  originUrl: String
+
+  """Live GitHub state for open pull-requests (null for issues or when
+  the cache has not been populated yet by the background sync)."""
+  live: PrLive
 
   """The actors of the bug. Actors are Identity that have interacted with the bug."""
   actors(
@@ -2684,6 +4234,7 @@ var sources = []*ast.Source{
     last: Int
   ): IdentityConnection!
 
+  """The comments of the bug. They include the bug's creation comment."""
   comments(
     """Returns the elements in the list that come after the specified cursor."""
     after: String
@@ -2695,6 +4246,7 @@ var sources = []*ast.Source{
     last: Int
   ): BugCommentConnection!
 
+  """The timeline of changes on the bug."""
   timeline(
     """Returns the elements in the list that come after the specified cursor."""
     after: String
@@ -2706,6 +4258,7 @@ var sources = []*ast.Source{
     last: Int
   ): BugTimelineItemConnection!
 
+  """The raw operations on the bug."""
   operations(
     """Returns the elements in the list that come after the specified cursor."""
     after: String
@@ -2720,21 +4273,21 @@ var sources = []*ast.Source{
 
 """The connection type for Bug."""
 type BugConnection {
-  """A list of edges."""
-  edges: [BugEdge!]!
-  nodes: [Bug!]!
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-  """Identifies the total count of items in the connection."""
-  totalCount: Int!
+    """A list of edges."""
+    edges: [BugEdge!]!
+    nodes: [Bug!]!
+    """Information to aid in pagination."""
+    pageInfo: PageInfo!
+    """Identifies the total count of items in the connection."""
+    totalCount: Int!
 }
 
 """An edge in a connection."""
 type BugEdge {
-  """A cursor for use in pagination."""
-  cursor: String!
-  """The item at the end of the edge."""
-  node: Bug!
+    """A cursor for use in pagination."""
+    cursor: String!
+    """The item at the end of the edge."""
+    node: Bug!
 }
 `, BuiltIn: false},
 	{Name: "../schema/bug_comment.graphql", Input: `"""Represents a comment on a bug."""
@@ -2991,6 +4544,16 @@ type BugSetTitlePayload {
     title: String!
     message: String!
     files: [Hash!]!
+    """Issue vs pull-request."""
+    kind: BugKind!
+    """For PRs, the base branch. Empty for issues."""
+    baseRef: String!
+    """For PRs, the head branch. Empty for issues."""
+    headRef: String!
+    """For PRs, the initial head commit. Empty for issues."""
+    headCommit: String!
+    """For PRs, whether the PR was created in draft state."""
+    draft: Boolean!
 }
 
 type BugSetTitleOperation implements Operation & Authored
@@ -3043,6 +4606,44 @@ type BugSetStatusOperation implements Operation & Authored
     date: Time! @goField(name: "Time")
 
     status: Status!
+    """For merge transitions, the merge commit hash. Empty for other status changes."""
+    mergeCommit: String!
+}
+
+type BugUpdateHeadOperation implements Operation & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/bug.UpdateHeadOperation") {
+    id: ID!
+    author: Identity!
+    date: Time! @goField(name: "Time")
+
+    newCommit: String!
+    previousCommit: String!
+}
+
+type BugAddReviewOperation implements Operation & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/bug.AddReviewOperation") {
+    id: ID!
+    author: Identity!
+    date: Time! @goField(name: "Time")
+
+    state: ReviewState!
+    body: String!
+    commitHash: String!
+}
+
+type BugAddReviewCommentOperation implements Operation & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/bug.AddReviewCommentOperation") {
+    id: ID!
+    author: Identity!
+    date: Time! @goField(name: "Time")
+
+    reviewId: ID!
+    body: String!
+    commitHash: String!
+    path: String!
+    startLine: Int!
+    endLine: Int!
+    replyTo: ID
 }
 
 type BugLabelChangeOperation implements Operation & Authored
@@ -3056,6 +4657,39 @@ type BugLabelChangeOperation implements Operation & Authored
 
     added: [Label!]!
     removed: [Label!]!
+}
+`, BuiltIn: false},
+	{Name: "../schema/bug_review.graphql", Input: `"""A PR review: a verdict plus any attached line-anchored comments."""
+type Review implements Authored {
+  """The combined id of the review, prefixed with the PR id."""
+  id: ID! @goField(name: "CombinedId")
+  author: Identity!
+  state: ReviewState!
+  body: String!
+  """The head commit this review was made against (immutable)."""
+  commitHash: String!
+  createdAt: Time! @goField(name: "CreatedAt")
+  """The line-anchored comments attached to this review."""
+  comments: [ReviewComment!]!
+}
+
+"""A line-anchored review comment. Anchors are immutable — a later push
+does not move or invalidate the comment."""
+type ReviewComment implements Authored {
+  id: ID! @goField(name: "CombinedId")
+  author: Identity!
+  body: String!
+  """The commit hash this comment is anchored to."""
+  commitHash: String!
+  """The file path the comment applies to."""
+  path: String!
+  """The first line of the anchor range (1-based)."""
+  startLine: Int!
+  """The last line of the anchor range. Equals startLine for single-line anchors."""
+  endLine: Int!
+  """If this comment is a reply within a thread, the id of the comment it replies to; otherwise null."""
+  replyTo: ID
+  createdAt: Time! @goField(name: "CreatedAt")
 }
 `, BuiltIn: false},
 	{Name: "../schema/bug_timeline.graphql", Input: `"""An item in the timeline of bug events"""
@@ -3139,6 +4773,41 @@ type BugSetStatusTimelineItem implements BugTimelineItem & Authored
     author: Identity!
     date: Time!
     status: Status!
+    """For merge transitions, the merge commit hash. Empty otherwise."""
+    mergeCommit: String!
+}
+
+type BugUpdateHeadTimelineItem implements BugTimelineItem & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/bug.UpdateHeadTimelineItem") {
+    id: CombinedId! @goField(name: "CombinedId")
+    author: Identity!
+    date: Time! @goField(name: "UnixTime")
+    newCommit: String!
+    previousCommit: String!
+}
+
+type BugAddReviewTimelineItem implements BugTimelineItem & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/bug.AddReviewTimelineItem") {
+    id: CombinedId! @goField(name: "CombinedId")
+    author: Identity!
+    date: Time! @goField(name: "UnixTime")
+    state: ReviewState!
+    body: String!
+    commitHash: String!
+}
+
+type BugAddReviewCommentTimelineItem implements BugTimelineItem & Authored
+@goModel(model: "github.com/git-bug/git-bug/entities/bug.AddReviewCommentTimelineItem") {
+    id: CombinedId! @goField(name: "CombinedId")
+    author: Identity!
+    date: Time! @goField(name: "UnixTime")
+    reviewId: ID!
+    body: String!
+    commitHash: String!
+    path: String!
+    startLine: Int!
+    endLine: Int!
+    replyTo: ID
 }
 
 """BugLabelChangeTimelineItem is a BugTimelineItem that represent a change in the title of a bug"""
@@ -3491,9 +5160,48 @@ type OperationEdge {
     node: Operation!
 }
 `, BuiltIn: false},
+	{Name: "../schema/pr_live.graphql", Input: `"""Live GitHub state for an open pull-request, cached by the background sync."""
+type PrLive {
+  """GitHub logins and "org/slug" team identifiers requested to review."""
+  reviewRequests: [String!]!
+  """APPROVED | CHANGES_REQUESTED | REVIEW_REQUIRED, or null if unknown."""
+  reviewDecision: String
+  """Aggregate CI rollup from the latest commit:
+  SUCCESS | FAILURE | PENDING | ERROR | EXPECTED, or null if none."""
+  checks: String
+  """True when the PR is in GitHub draft state."""
+  isDraft: Boolean!
+  """MERGEABLE | CONFLICTING | UNKNOWN, or null if GitHub has not computed it."""
+  mergeable: String
+  """When GitHub last updated the PR."""
+  updatedAt: Time!
+  """When this entry was last fetched from GitHub."""
+  fetchedAt: Time!
+}
+`, BuiltIn: false},
 	{Name: "../schema/repository.graphql", Input: `type Repository {
     """The name of the repository. Null for the default (unnamed) repository in a single-repo setup."""
     name: String
+
+    """Whether the upstream remote has marked this repository as archived.
+    Set by the GitHub bridge during import; false when unknown."""
+    archived: Boolean!
+
+    """All the boards"""
+    allBoards(
+      """Returns the elements in the list that come after the specified cursor."""
+      after: String
+      """Returns the elements in the list that come before the specified cursor."""
+      before: String
+      """Returns the first _n_ elements from the list."""
+      first: Int
+      """Returns the last _n_ elements from the list."""
+      last: Int
+      """A query to select and order bugs."""
+      query: String
+    ): BoardConnection!
+
+    board(prefix: String!): Board
 
     """All the bugs"""
     allBugs(
@@ -3624,6 +5332,11 @@ type RepositoryEdge {
       """Returns the last _n_ elements from the list."""
       last: Int
     ): RepositoryConnection!
+
+    """The GitHub login used by the first configured bridge credential.
+    Null when no GitHub bridge is configured. Use this to identify
+    "my PRs" and "review requested from me" without matching on display name."""
+    githubViewer: String
 }
 
 type Mutation # See each entity mutations
@@ -3631,6 +5344,21 @@ type Mutation # See each entity mutations
 	{Name: "../schema/status.graphql", Input: `enum Status {
     OPEN
     CLOSED
+    MERGED
+    DRAFT
+}
+
+"""Kind distinguishes a plain issue from a pull-request. Defaults to ISSUE."""
+enum BugKind {
+    ISSUE
+    PR
+}
+
+"""ReviewState is the verdict of a pull-request review."""
+enum ReviewState {
+    COMMENTED
+    APPROVED
+    CHANGES_REQUESTED
 }
 `, BuiltIn: false},
 	{Name: "../schema/subscription.graphql", Input: `type Subscription {
@@ -3668,7 +5396,8 @@ scalar Time
 scalar Hash
 
 """Defines a color by red, green and blue components."""
-type Color {
+type Color
+@goModel(model: "image/color.RGBA") {
     """Red component of the color."""
     R: Int!
     """Green component of the color."""

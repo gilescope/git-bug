@@ -10,6 +10,7 @@ import (
 	"github.com/git-bug/git-bug/bridge/core"
 	"github.com/git-bug/git-bug/bridge/core/auth"
 	"github.com/git-bug/git-bug/cache"
+	"github.com/git-bug/git-bug/entities/bug"
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/util/text"
 )
@@ -26,12 +27,25 @@ type githubImporter struct {
 	// mediator to access the Github API
 	mediator *importMediator
 
+	// releasesOnly imports only releases (skips issues/PRs and repo metadata).
+	// Set by the standalone, separately-gated SyncReleases path.
+	releasesOnly bool
+
 	// send only channel
 	out chan<- core.ImportResult
 }
 
 func (gi *githubImporter) Init(_ context.Context, repo *cache.RepoCache, conf core.Configuration) error {
 	gi.conf = conf
+
+	// Prefer the local gh CLI — it handles token refresh and rotation
+	// automatically so we never need to store a credential ourselves.
+	if tok, err := ghAuthToken(conf[confKeyDefaultLogin]); err == nil {
+		gi.client = buildClient(tok)
+		return nil
+	}
+
+	// Fall back to a credential stored in the git-bug keyring (legacy path).
 	creds, err := auth.List(repo,
 		auth.WithTarget(target),
 		auth.WithKind(auth.KindToken),
@@ -51,12 +65,22 @@ func (gi *githubImporter) Init(_ context.Context, repo *cache.RepoCache, conf co
 // ImportAll iterate over all the configured repository issues and ensure the creation of the
 // missing issues / timeline items / edits / label events ...
 func (gi *githubImporter) ImportAll(ctx context.Context, repo *cache.RepoCache, since time.Time) (<-chan core.ImportResult, error) {
-	gi.mediator = NewImportMediator(ctx, gi.client, gi.conf[confKeyOwner], gi.conf[confKeyProject], since)
+	gi.mediator = NewImportMediator(ctx, gi.client, gi.conf[confKeyOwner], gi.conf[confKeyProject], since, gi.releasesOnly)
 	out := make(chan core.ImportResult)
 	gi.out = out
 
 	go func() {
 		defer close(gi.out)
+
+		// Fetch and cache repo-level metadata (archived flag) before the main loop.
+		// Non-fatal: a failure here just means the cached flag stays stale.
+		// Skipped in releasesOnly mode — releases don't need the archived flag.
+		if !gi.releasesOnly {
+			if err := gi.syncRepoMeta(ctx, repo); err != nil {
+				out <- core.NewImportError(fmt.Errorf("repo metadata: %v", err), "")
+			}
+		}
+
 		var currBug *cache.BugCache
 		var currEvent ImportEvent
 		var nextEvent ImportEvent
@@ -132,6 +156,56 @@ func (gi *githubImporter) ImportAll(ctx context.Context, repo *cache.RepoCache, 
 					out <- core.NewImportError(err, "")
 					return
 				}
+			case PrEvent:
+				if err = gi.commit(currBug, out); err != nil {
+					out <- core.NewImportError(err, "")
+					return
+				}
+				switch next := nextEvent.(type) {
+				case PrEditEvent:
+					nextEvent = nil
+					currBug, err = gi.ensurePR(ctx, repo, &event.pullRequest, &next.userContentEdit)
+				default:
+					currBug, err = gi.ensurePR(ctx, repo, &event.pullRequest, nil)
+				}
+				if err != nil {
+					err := fmt.Errorf("pr creation: %v", err)
+					out <- core.NewImportError(err, "")
+					return
+				}
+			case PrEditEvent:
+				err = gi.ensureIssueEdit(ctx, repo, currBug, event.prId, &event.userContentEdit)
+				if err != nil {
+					err = fmt.Errorf("pr edit: %v", err)
+					out <- core.NewImportError(err, "")
+					return
+				}
+			case ReleaseEvent:
+				// Releases are self-contained — commit any in-flight bug
+				// first so we don't interleave bug ops with release ops
+				// in the operation pack.
+				if err = gi.commit(currBug, out); err != nil {
+					out <- core.NewImportError(err, "")
+					return
+				}
+				currBug = nil
+				if err = gi.ensureRelease(ctx, repo, &event.release); err != nil {
+					err = fmt.Errorf("release import: %v", err)
+					out <- core.NewImportError(err, "")
+					return
+				}
+			case PrTimelineEvent:
+				if next, ok := nextEvent.(CommentEditEvent); ok && event.Typename == "IssueComment" {
+					nextEvent = nil
+					err = gi.ensureComment(ctx, repo, currBug, &event.IssueComment, &next.userContentEdit)
+				} else {
+					err = gi.ensurePrTimelineItem(ctx, repo, currBug, &event.prTimelineItem)
+				}
+				if err != nil {
+					err = fmt.Errorf("pr timeline item: %v", err)
+					out <- core.NewImportError(err, "")
+					return
+				}
 			default:
 				panic("Unknown event type")
 			}
@@ -146,6 +220,22 @@ func (gi *githubImporter) ImportAll(ctx context.Context, repo *cache.RepoCache, 
 	}()
 
 	return out, nil
+}
+
+const configKeyArchived = "git-bug.bridge.github.archived"
+
+// syncRepoMeta fetches repository-level metadata from GitHub and stores it in
+// the local git config so the webui can read it without a network round-trip.
+func (gi *githubImporter) syncRepoMeta(ctx context.Context, repo *cache.RepoCache) error {
+	vars := map[string]interface{}{
+		"owner": githubv4.String(gi.conf[confKeyOwner]),
+		"name":  githubv4.String(gi.conf[confKeyProject]),
+	}
+	var q repoMetaQuery
+	if err := gi.client.queryPrintMsgs(ctx, &q, vars); err != nil {
+		return err
+	}
+	return repo.LocalConfig().StoreBool(configKeyArchived, bool(q.Repository.IsArchived))
 }
 
 func (gi *githubImporter) getEventHandleMsgs() ImportEvent {
@@ -234,6 +324,312 @@ func (gi *githubImporter) ensureIssue(ctx context.Context, repo *cache.RepoCache
 
 func (gi *githubImporter) ensureIssueEdit(ctx context.Context, repo *cache.RepoCache, bug *cache.BugCache, ghIssueId githubv4.ID, edit *userContentEdit) error {
 	return gi.ensureCommentEdit(ctx, repo, bug, ghIssueId, edit)
+}
+
+func (gi *githubImporter) ensurePR(ctx context.Context, repo *cache.RepoCache, pr *pullRequest, prEdit *userContentEdit) (*cache.BugCache, error) {
+	author, err := gi.ensurePerson(ctx, repo, pr.Author)
+	if err != nil {
+		return nil, err
+	}
+
+	// resolve bug
+	b, err := repo.Bugs().ResolveMatcher(func(excerpt *cache.BugExcerpt) bool {
+		return excerpt.CreateMetadata[metaKeyGithubUrl] == pr.Url.String() &&
+			excerpt.CreateMetadata[metaKeyGithubId] == parseId(pr.Id)
+	})
+	if err == nil {
+		return b, nil
+	}
+	if !entity.IsErrNotFound(err) {
+		return nil, err
+	}
+
+	title := text.CleanupOneLine(string(pr.Title))
+	if text.Empty(title) {
+		title = EmptyTitlePlaceholder
+	}
+
+	var textInput string
+	if prEdit != nil {
+		textInput = string(*prEdit.Diff)
+	} else {
+		textInput = string(pr.Body)
+	}
+
+	baseRef := "refs/heads/" + string(pr.BaseRefName)
+	headRef := "refs/heads/" + string(pr.HeadRefName)
+	headCommit := string(pr.HeadRefOid)
+
+	b, _, err = repo.Bugs().NewPRRaw(
+		author,
+		pr.CreatedAt.Unix(),
+		text.CleanupOneLine(title),
+		text.Cleanup(textInput),
+		baseRef,
+		headRef,
+		headCommit,
+		bool(pr.IsDraft),
+		nil,
+		map[string]string{
+			core.MetaKeyOrigin: target,
+			metaKeyGithubId:    parseId(pr.Id),
+			metaKeyGithubUrl:   pr.Url.String(),
+		})
+	if err != nil {
+		return nil, err
+	}
+
+	// If merged or closed at import time, record the terminal state.
+	if bool(pr.Merged) && pr.MergeCommit != nil {
+		_, err := b.MergeRaw(author, pr.CreatedAt.Unix(), string(pr.MergeCommit.Oid), nil)
+		if err != nil {
+			return nil, err
+		}
+	} else if bool(pr.Closed) && !bool(pr.Merged) {
+		_, err := b.CloseRaw(author, pr.CreatedAt.Unix(), nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	gi.out <- core.NewImportBug(b.Id())
+	return b, nil
+}
+
+// ensurePrTimelineItem handles a PR timeline event: issue-shared items reuse
+// the issue handlers; PR-only items (MergedEvent, ReadyForReviewEvent,
+// ConvertToDraftEvent) get dedicated handling.
+func (gi *githubImporter) ensurePrTimelineItem(ctx context.Context, repo *cache.RepoCache, b *cache.BugCache, item *prTimelineItem) error {
+	switch item.Typename {
+	case "IssueComment", "LabeledEvent", "UnlabeledEvent", "ClosedEvent", "ReopenedEvent", "RenamedTitleEvent":
+		// Forward to the issue timeline handler via a shim. These events share
+		// the same payload on issues and PRs in GitHub's data model.
+		ti := timelineItem{
+			Typename:          item.Typename,
+			IssueComment:      item.IssueComment,
+			LabeledEvent:      item.LabeledEvent,
+			UnlabeledEvent:    item.UnlabeledEvent,
+			ClosedEvent:       item.ClosedEvent,
+			ReopenedEvent:     item.ReopenedEvent,
+			RenamedTitleEvent: item.RenamedTitleEvent,
+		}
+		return gi.ensureTimelineItem(ctx, repo, b, &ti)
+
+	case "MergedEvent":
+		id := parseId(item.MergedEvent.Id)
+		if _, err := b.ResolveOperationWithMetadata(metaKeyGithubId, id); err == nil {
+			return nil
+		} else if err != cache.ErrNoMatchingOp {
+			return err
+		}
+		author, err := gi.ensurePerson(ctx, repo, item.MergedEvent.Actor)
+		if err != nil {
+			return err
+		}
+		commitHash := ""
+		if item.MergedEvent.Commit != nil {
+			commitHash = string(item.MergedEvent.Commit.Oid)
+		}
+		if commitHash == "" {
+			// Merge commit missing is unusual but possible; skip to avoid
+			// creating an invalid operation (Merge validates commit != "").
+			return nil
+		}
+		op, err := b.MergeRaw(
+			author,
+			item.MergedEvent.CreatedAt.Unix(),
+			commitHash,
+			map[string]string{metaKeyGithubId: id},
+		)
+		if err != nil {
+			return err
+		}
+		gi.out <- core.NewImportStatusChange(b.Id(), op.Id())
+		return nil
+
+	case "ReadyForReviewEvent":
+		id := parseId(item.ReadyForReviewEvent.Id)
+		if _, err := b.ResolveOperationWithMetadata(metaKeyGithubId, id); err == nil {
+			return nil
+		} else if err != cache.ErrNoMatchingOp {
+			return err
+		}
+		author, err := gi.ensurePerson(ctx, repo, item.ReadyForReviewEvent.Actor)
+		if err != nil {
+			return err
+		}
+		op, err := b.OpenRaw(
+			author,
+			item.ReadyForReviewEvent.CreatedAt.Unix(),
+			map[string]string{metaKeyGithubId: id},
+		)
+		if err != nil {
+			return err
+		}
+		gi.out <- core.NewImportStatusChange(b.Id(), op.Id())
+		return nil
+
+	case "ConvertToDraftEvent":
+		// git-bug doesn't have a SetDraft op; converting back to draft is rare
+		// on GitHub and carries no new information for v1. Skip silently.
+		return nil
+
+	case "PullRequestReview":
+		return gi.ensureReview(ctx, repo, b, &item.PullRequestReview)
+	}
+	return nil
+}
+
+// ensureReview creates an AddReviewOperation and any nested
+// AddReviewCommentOperations for a GitHub PullRequestReview.
+func (gi *githubImporter) ensureReview(ctx context.Context, repo *cache.RepoCache, b *cache.BugCache, review *pullRequestReview) error {
+	id := parseId(review.Id)
+
+	author, err := gi.ensurePerson(ctx, repo, review.Author)
+	if err != nil {
+		return err
+	}
+
+	reviewOpId, err := b.ResolveOperationWithMetadata(metaKeyGithubId, id)
+	if err != nil && err != cache.ErrNoMatchingOp {
+		return err
+	}
+
+	var commitHash string
+	if review.Commit != nil {
+		commitHash = string(review.Commit.Oid)
+	}
+	if commitHash == "" {
+		// Reviews must anchor to a commit; skip if GitHub returns nil (unusual
+		// but possible for very old or deleted branches).
+		return nil
+	}
+
+	if err == cache.ErrNoMatchingOp {
+		state := mapReviewState(review.State)
+		op, newErr := b.AddReviewRaw(
+			author,
+			review.CreatedAt.Unix(),
+			state,
+			text.Cleanup(string(review.Body)),
+			commitHash,
+			map[string]string{metaKeyGithubId: id},
+		)
+		if newErr != nil {
+			return newErr
+		}
+		reviewOpId = op.Id()
+		gi.out <- core.NewImportReview(b.Id(), op.Id())
+	}
+
+	// Import inline review comments first, then follow cursor for any extras.
+	reviewCombined := entity.CombineIds(b.Id(), reviewOpId)
+	for _, rc := range review.Comments.Nodes {
+		if err := gi.ensureReviewComment(ctx, repo, b, reviewCombined, &rc); err != nil {
+			return err
+		}
+	}
+
+	if review.Comments.PageInfo.HasNextPage {
+		cursor := review.Comments.PageInfo.EndCursor
+		for {
+			nodes, nextCursor, hasNext := gi.mediator.QueryReviewComments(ctx, review.Id, cursor)
+			for i := range nodes {
+				if err := gi.ensureReviewComment(ctx, repo, b, reviewCombined, &nodes[i]); err != nil {
+					return err
+				}
+			}
+			if !hasNext {
+				break
+			}
+			cursor = nextCursor
+		}
+	}
+	return nil
+}
+
+func (gi *githubImporter) ensureReviewComment(ctx context.Context, repo *cache.RepoCache, b *cache.BugCache, reviewId entity.CombinedId, c *pullRequestReviewComment) error {
+	id := parseId(c.Id)
+	if _, err := b.ResolveOperationWithMetadata(metaKeyGithubId, id); err == nil {
+		return nil
+	} else if err != cache.ErrNoMatchingOp {
+		return err
+	}
+
+	author, err := gi.ensurePerson(ctx, repo, c.Author)
+	if err != nil {
+		return err
+	}
+
+	var commitHash string
+	if c.Commit != nil {
+		commitHash = string(c.Commit.Oid)
+	}
+	if commitHash == "" {
+		// Review comments must anchor to a commit. GitHub sometimes returns
+		// outdated / null commits for deleted branches; skip those.
+		return nil
+	}
+
+	startLine := int(c.Line)
+	if c.StartLine != nil {
+		startLine = int(*c.StartLine)
+	}
+	endLine := int(c.Line)
+	if startLine <= 0 {
+		// GitHub returns line=0 for outdated review comments (anchored to a
+		// position that no longer exists in the current diff). Skip silently.
+		return nil
+	}
+	if endLine < startLine {
+		endLine = startLine
+	}
+
+	var replyTo entity.CombinedId
+	if c.ReplyTo != nil {
+		// The parent review-comment's git-bug combined id, if we've already
+		// imported it. We look it up by GitHub id.
+		parentOpId, lookupErr := b.ResolveOperationWithMetadata(metaKeyGithubId, parseId(c.ReplyTo.Id))
+		if lookupErr == nil {
+			replyTo = entity.CombineIds(b.Id(), parentOpId)
+		}
+		// If parent isn't imported (truncated / deleted), fall back to a
+		// top-level comment.
+	}
+
+	commentId, _, err := b.AddReviewCommentRaw(
+		author,
+		c.CreatedAt.Unix(),
+		reviewId,
+		text.Cleanup(string(c.Body)),
+		commitHash,
+		string(c.Path),
+		startLine,
+		endLine,
+		replyTo,
+		map[string]string{metaKeyGithubId: id},
+	)
+	if err != nil {
+		return err
+	}
+	gi.out <- core.NewImportReviewComment(b.Id(), commentId)
+	return nil
+}
+
+// mapReviewState translates GitHub's PullRequestReviewState into git-bug's
+// ReviewState.
+func mapReviewState(s githubv4.PullRequestReviewState) bug.ReviewState {
+	switch s {
+	case githubv4.PullRequestReviewStateApproved:
+		return bug.ReviewApproved
+	case githubv4.PullRequestReviewStateChangesRequested:
+		return bug.ReviewChangesRequested
+	default:
+		// PENDING / COMMENTED / DISMISSED all map to "commented" for now;
+		// PENDING reviews shouldn't reach the import (GitHub only exposes
+		// submitted reviews), DISMISSED is a state change after submission.
+		return bug.ReviewCommented
+	}
 }
 
 func (gi *githubImporter) ensureTimelineItem(ctx context.Context, repo *cache.RepoCache, b *cache.BugCache, item *timelineItem) error {
@@ -505,22 +901,19 @@ func (gi *githubImporter) ensurePerson(ctx context.Context, repo *cache.RepoCach
 		return nil, err
 	}
 
-	// importing a new identity
+	// importing a new identity. Email is intentionally not imported — the
+	// GraphQL email field needs a broader token scope (user:email/read:user)
+	// than we grant; see userActor. Identities are created email-less.
 	var name string
-	var email string
 
 	switch actor.Typename {
 	case "User":
 		if actor.User.Name != nil {
 			name = string(*(actor.User.Name))
 		}
-		email = string(actor.User.Email)
 	case "Organization":
 		if actor.Organization.Name != nil {
 			name = string(*(actor.Organization.Name))
-		}
-		if actor.Organization.Email != nil {
-			email = string(*(actor.Organization.Email))
 		}
 	case "Bot":
 	}
@@ -532,7 +925,7 @@ func (gi *githubImporter) ensurePerson(ctx context.Context, repo *cache.RepoCach
 
 	i, err = repo.Identities().NewRaw(
 		name,
-		email,
+		"", // email not imported (token scope; see userActor)
 		string(actor.Login),
 		string(actor.AvatarUrl),
 		nil,

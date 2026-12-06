@@ -24,11 +24,14 @@ git-bug [flags]
 
 ### SEE ALSO
 
+* [git-bug board](git-bug_board.md)	 - List boards
 * [git-bug bridge](git-bug_bridge.md)	 - List bridges to other bug trackers
 * [git-bug bug](git-bug_bug.md)	 - List bugs
 * [git-bug label](git-bug_label.md)	 - List valid labels
+* [git-bug metric](git-bug_metric.md)	 - List metric series
 * [git-bug pull](git-bug_pull.md)	 - Pull updates from a git remote
 * [git-bug push](git-bug_push.md)	 - Push updates to a git remote
+* [git-bug release](git-bug_release.md)	 - List releases mirrored from upstream
 * [git-bug termui](git-bug_termui.md)	 - Launch the terminal UI
 * [git-bug user](git-bug_user.md)	 - List identities
 * [git-bug version](git-bug_version.md)	 - Print version information

@@ -6,9 +6,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/git-bug/git-bug/commands/bridge"
-	"github.com/git-bug/git-bug/commands/bug"
+	boardcmd "github.com/git-bug/git-bug/commands/board"
+	bridgecmd "github.com/git-bug/git-bug/commands/bridge"
+	bugcmd "github.com/git-bug/git-bug/commands/bug"
 	"github.com/git-bug/git-bug/commands/execenv"
+	metriccmd "github.com/git-bug/git-bug/commands/metric"
+	releasecmd "github.com/git-bug/git-bug/commands/release"
 	"github.com/git-bug/git-bug/commands/user"
 )
 
@@ -57,7 +60,10 @@ the same git remote you are already using to collaborate with other people.
 
 	env := execenv.NewEnv(ctx)
 
+	addCmdWithGroup(boardcmd.NewBoardCommand(env), entityGroup)
 	addCmdWithGroup(bugcmd.NewBugCommand(env), entityGroup)
+	addCmdWithGroup(metriccmd.NewMetricCommand(env), entityGroup)
+	addCmdWithGroup(releasecmd.NewReleaseCommand(env), entityGroup)
 	addCmdWithGroup(usercmd.NewUserCommand(env), entityGroup)
 	addCmdWithGroup(newLabelCommand(env), entityGroup)
 

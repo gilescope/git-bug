@@ -1,0 +1,59 @@
+.nh
+.TH "GIT-BUG" "1" "Apr 2019" "Generated from git-bug's source code" ""
+
+.SH NAME
+git-bug-metric-record - Record a datapoint on a metric series
+
+
+.SH SYNOPSIS
+\fBgit-bug metric record NAME VALUE [flags]\fP
+
+
+.SH DESCRIPTION
+Record a datapoint.
+
+.PP
+The series is identified by NAME plus --label/-l pairs. If no series
+with that identity exists yet, it's created implicitly. Per-sample
+context (commit sha, host, CI run URL) goes in --attr pairs; these
+don't create new series but show up when drilling down.
+
+
+.SH OPTIONS
+\fB-l\fP, \fB--label\fP=[]
+	Label pair k=v (repeatable). Labels are part of the series identity.
+
+.PP
+\fB-a\fP, \fB--attr\fP=[]
+	Per-sample attribute k=v (repeatable). Attrs are NOT part of the series identity.
+
+.PP
+\fB-u\fP, \fB--unit\fP=""
+	Unit hint: s, ms, count, bytes, percent, ratio, ...
+
+.PP
+\fB-s\fP, \fB--source\fP="user"
+	Source label: user, junit, go-test, github.com/actions, ...
+
+.PP
+\fB--at\fP=""
+	Event time as RFC3339, or a unix-seconds integer. Default: now.
+
+.PP
+\fB-h\fP, \fB--help\fP[=false]
+	help for record
+
+
+.SH EXAMPLE
+.EX
+  # CI run duration for a specific job on a commit
+  git-bug metric record ci.job.duration 123.4 \\
+      --label job=rust-check --label workflow=main --label os=linux \\
+      --attr commit=abc123 --attr run=https://... \\
+      --unit s --source github.com/actions
+
+.EE
+
+
+.SH SEE ALSO
+\fBgit-bug-metric(1)\fP

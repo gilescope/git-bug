@@ -8,7 +8,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/99designs/gqlgen/graphql/playground"
@@ -20,6 +23,7 @@ import (
 	"github.com/git-bug/git-bug/api/auth"
 	"github.com/git-bug/git-bug/api/graphql"
 	httpapi "github.com/git-bug/git-bug/api/http"
+	"github.com/git-bug/git-bug/api/repoctx"
 	"github.com/git-bug/git-bug/cache"
 	"github.com/git-bug/git-bug/commands/execenv"
 	"github.com/git-bug/git-bug/entities/identity"
@@ -34,9 +38,16 @@ type webUIOptions struct {
 	port      int
 	open      bool
 	noOpen    bool
+	noSync    bool
 	readOnly  bool
 	logErrors bool
 	query     string
+	// Multi-repo mode: register each path given to --repo (repeatable), or
+	// scan --root for repos matching <root>/*/*/ (owner/name). When more than
+	// one repo is registered, read-only is forced (auth currently needs one
+	// user identity, which is per-repo).
+	repos []string
+	root  string
 }
 
 func newWebUICommand(env *execenv.Env) *cobra.Command {
@@ -63,9 +74,14 @@ Available git config:
 	flags.IntVarP(&options.port, "port", "p", 0, "Port to listen on (default to random available port)")
 	flags.BoolVar(&options.open, "open", false, "Automatically open the web UI in the default browser")
 	flags.BoolVar(&options.noOpen, "no-open", false, "Prevent the automatic opening of the web UI in the default browser")
+	flags.BoolVar(&options.noSync, "no-sync", false, "Disable the background auto-sync (serve cached data; manual POST /sync still works)")
 	flags.BoolVar(&options.readOnly, "read-only", false, "Whether to run the web UI in read-only mode")
 	flags.BoolVar(&options.logErrors, "log-errors", false, "Whether to log errors")
 	flags.StringVarP(&options.query, "query", "q", "", "The query to open in the web UI bug list")
+	flags.StringSliceVar(&options.repos, "repo", nil,
+		"Additional repository path to serve (repeatable). The repo name is derived from its parent directory (e.g. /a/b/myorg/myrepo -> myorg/myrepo).")
+	flags.StringVar(&options.root, "root", "",
+		"Scan this directory for <org>/<repo>/.git siblings and register each as a repo. Multi-repo mode forces --read-only.")
 
 	return cmd
 }
@@ -74,9 +90,28 @@ Available git config:
 func setupRoutes(env *execenv.Env, opts webUIOptions) (*mux.Router, func() error, error) {
 	router := mux.NewRouter()
 
-	// If the webUI is not read-only, use an authentication middleware with a
-	// fixed identity: the default user of the repo
-	// TODO: support dynamic authentication with OAuth
+	mrc := cache.NewMultiRepoCache()
+
+	// repoPath maps registered-repo-name → filesystem path. The projects
+	// handler needs the working-tree path to read/write the shared
+	// .git-bug-projects.json one level above the repo checkout; that path
+	// isn't exposed by the RepoCache API, so we record it as we register.
+	repoPath := map[string]string{}
+
+	// Discover repos for multi-repo mode.
+	extraRepos, err := discoverExtraRepos(opts)
+	if err != nil {
+		return nil, nil, err
+	}
+	multi := len(extraRepos) > 0
+
+	if multi && !opts.readOnly {
+		// Authoring across many repos needs per-repo identity selection which
+		// the current auth middleware doesn't support. Force read-only.
+		env.Err.Println("multi-repo mode: forcing --read-only (per-repo identity not yet supported)")
+		opts.readOnly = true
+	}
+
 	if !opts.readOnly {
 		author, err := identity.GetUserIdentity(env.Repo)
 		if err != nil {
@@ -85,10 +120,50 @@ func setupRoutes(env *execenv.Env, opts webUIOptions) (*mux.Router, func() error
 		router.Use(auth.Middleware(author.Id()))
 	}
 
-	mrc := cache.NewMultiRepoCache()
-	_, events := mrc.RegisterDefaultRepository(env.Repo)
-	if err := execenv.CacheBuildProgressBar(env, events); err != nil {
+	// In multi-repo mode, register the cwd repo under its derived org/repo
+	// name so it appears in the landing list alongside the scanned siblings.
+	// In single-repo mode, keep the existing RegisterDefaultRepository
+	// behaviour — no name, served at /.
+	cwdPath, err := os.Getwd()
+	if err != nil {
 		return nil, nil, err
+	}
+	cwdAbs, _ := filepath.Abs(cwdPath)
+
+	var cwdName string
+	if multi {
+		cwdName = filepath.Base(filepath.Dir(cwdAbs)) + "/" + filepath.Base(cwdAbs)
+		env.Out.Printf("  + %s (cwd)\n", cwdName)
+		_, events := mrc.RegisterRepository(env.Repo, cwdName)
+		if err := execenv.CacheBuildProgressBar(env, events); err != nil {
+			return nil, nil, err
+		}
+		repoPath[cwdName] = cwdAbs
+	} else {
+		_, events := mrc.RegisterDefaultRepository(env.Repo)
+		if err := execenv.CacheBuildProgressBar(env, events); err != nil {
+			return nil, nil, err
+		}
+		repoPath[""] = cwdAbs
+	}
+
+	// Register each extra repo by its derived name. Skip the cwd path if it
+	// showed up in the --root scan — the RepoCache lockfile would clash.
+	for _, er := range extraRepos {
+		if er.path == cwdAbs {
+			continue
+		}
+		r, err := repository.OpenGoGitRepo(er.path, "git-bug", nil)
+		if err != nil {
+			env.Err.Printf("skipping %s: %v\n", er.path, err)
+			continue
+		}
+		env.Out.Printf("  + %s\n", er.name)
+		_, events := mrc.RegisterRepository(r, er.name)
+		if err := execenv.CacheBuildProgressBar(env, events); err != nil {
+			return nil, nil, err
+		}
+		repoPath[er.name] = er.path
 	}
 
 	var errOut io.Writer
@@ -96,13 +171,143 @@ func setupRoutes(env *execenv.Env, opts webUIOptions) (*mux.Router, func() error
 		errOut = env.Err
 	}
 
+	// Header middleware: when X-Repo-Name is set on an incoming request, the
+	// rootQueryResolver.Repository fallback uses it to resolve the default
+	// repo instead of erroring on "not unique".
+	router.Use(repoNameHeaderMiddleware())
+
 	router.Path("/playground").Handler(playground.Handler("git-bug", "/graphql"))
 	router.Path("/graphql").Handler(graphql.NewHandler(mrc, errOut))
 	router.Path("/gitfile/{repo}/{rest:.+}").Handler(httpapi.NewGitFileHandler(mrc))
 	router.Path("/upload/{repo}").Methods("POST").Handler(httpapi.NewGitUploadFileHandler(mrc))
+	syncHandler := httpapi.NewSyncHandler(mrc, repoPath)
+	router.Path("/sync").Handler(syncHandler)
+	if !opts.noSync {
+		syncHandler.StartAutoSync(env.Ctx, 30*time.Minute)
+	}
+	reviewHandler := httpapi.NewReviewHandler(repoPath)
+	router.Path("/review").Methods("POST").Handler(reviewHandler)
+	router.Path("/review/update").Methods("POST").Handler(reviewHandler)
+	router.Path("/review/resolve-hint").Methods("POST").Handler(reviewHandler)
+	router.Path("/checks/{repo:.+}/{sha:[0-9a-f]{40,64}}").Handler(httpapi.NewChecksHandler(mrc))
+	// PR inspection: {action} is "commits" or "diff"; base/head are query params
+	// (they can contain slashes — e.g. refs/heads/feature/foo — so they don't
+	// fit cleanly in the path template).
+	router.Path("/pr/{repo:.+}/{action:commits|diff}").Handler(httpapi.NewPRHandler(mrc))
+	// GitHub Projects V2: GET reads the cached JSON snapshot from
+	// <parent-of-repo>/.git-bug-projects.json; POST rebuilds it from
+	// GitHub's projectsV2 GraphQL API.
+	router.Path("/projects/{repo:.+}").Handler(httpapi.NewProjectsHandler(mrc, repoPath))
+	// Metric series: GET /metrics/{repo} lists headers; GET with
+	// ?id=<prefix> returns full points for one series. ?match=,
+	// ?since=, ?until=, ?retired=1 also recognised. The repo name
+	// can contain slashes, so per-series id goes on the query
+	// string rather than in the path (no path ambiguity).
+	router.Path("/metrics/{repo:.+}").Handler(httpapi.NewMetricsHandler(mrc))
+	// Mirrored releases: GET /releases/{repo} lists release headers; GET
+	// with ?id=<prefix> returns one release with body + asset metadata.
+	// ?match=, ?repo=, ?drafts=0, ?pre=0 also recognised.
+	router.Path("/releases/{repo:.+}").Handler(httpapi.NewReleasesHandler(mrc))
 	router.PathPrefix("/").Handler(webui.NewHandler())
 
 	return router, mrc.Close, nil
+}
+
+// extraRepo is a (name, path) pair discovered for multi-repo mode.
+type extraRepo struct {
+	name string
+	path string
+}
+
+// discoverExtraRepos resolves --repo and --root flags into a list of repos to
+// register beyond the cwd repo. A repo is only included if it has a git-bug
+// namespace present (refs/bugs/*).
+func discoverExtraRepos(opts webUIOptions) ([]extraRepo, error) {
+	var out []extraRepo
+	seen := make(map[string]bool)
+
+	add := func(path string) {
+		abs, err := filepath.Abs(path)
+		if err != nil || seen[abs] {
+			return
+		}
+		seen[abs] = true
+		// Skip hidden dirs at either the org or repo level — ".github",
+		// ".DS_Store", ".hidden-org", etc. never contain a user-facing repo.
+		if strings.HasPrefix(filepath.Base(abs), ".") ||
+			strings.HasPrefix(filepath.Base(filepath.Dir(abs)), ".") {
+			return
+		}
+		if !hasGitBugData(abs) {
+			return
+		}
+		// Name is the parent-dir-basename + basename (<owner>/<repo>).
+		name := filepath.Base(filepath.Dir(abs)) + "/" + filepath.Base(abs)
+		out = append(out, extraRepo{name: name, path: abs})
+	}
+
+	for _, p := range opts.repos {
+		add(p)
+	}
+	if opts.root != "" {
+		rootAbs, err := filepath.Abs(opts.root)
+		if err != nil {
+			return nil, err
+		}
+		matches, err := filepath.Glob(filepath.Join(opts.root, "*", "*"))
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range matches {
+			// Lstat so we see symlinks as symlinks (not their targets).
+			// Reject any path that is a symlink, or whose resolved path
+			// escapes --root. This stops an attacker with write access
+			// under --root from linking in an arbitrary git-bug store.
+			info, statErr := os.Lstat(m)
+			if statErr != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+			resolved, err := filepath.EvalSymlinks(m)
+			if err != nil {
+				continue
+			}
+			if !strings.HasPrefix(resolved+string(filepath.Separator), rootAbs+string(filepath.Separator)) {
+				continue
+			}
+			add(m)
+		}
+	}
+	return out, nil
+}
+
+// hasGitBugData reports whether the repo at path has any git-bug refs. Used
+// to skip sibling dirs that happen to be git repos but aren't synced.
+func hasGitBugData(path string) bool {
+	for _, p := range []string{
+		filepath.Join(path, ".git", "refs", "bugs"),
+		filepath.Join(path, ".git", "packed-refs"),
+	} {
+		if _, err := os.Stat(p); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// repoNameHeaderMiddleware extracts X-Repo-Name from incoming HTTP requests
+// and stashes it in the request context so the GraphQL layer can use it as
+// the default repo when no explicit ref is supplied.
+func repoNameHeaderMiddleware() mux.MiddlewareFunc {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			name := r.Header.Get("X-Repo-Name")
+			if name != "" {
+				ctx := repoctx.WithName(r.Context(), name)
+				r = r.WithContext(ctx)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 func runWebUI(env *execenv.Env, opts webUIOptions) error {

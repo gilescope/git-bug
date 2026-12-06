@@ -23,7 +23,30 @@ func TestParse(t *testing.T) {
 		{"status:closed", &Query{
 			Filters: Filters{Status: []common.Status{common.ClosedStatus}},
 		}},
+		{"is:open", &Query{
+			Filters: Filters{Status: []common.Status{common.OpenStatus}},
+		}},
+		{"is:closed", &Query{
+			Filters: Filters{Status: []common.Status{common.ClosedStatus}},
+		}},
 		{"status:unknown", nil},
+		{"status:merged", &Query{
+			Filters: Filters{Status: []common.Status{common.MergedStatus}},
+		}},
+		{"status:draft", &Query{
+			Filters: Filters{Status: []common.Status{common.DraftStatus}},
+		}},
+
+		{"kind:pr", &Query{
+			Filters: Filters{Kind: []common.Kind{common.PRKind}},
+		}},
+		{"kind:issue", &Query{
+			Filters: Filters{Kind: []common.Kind{common.IssueKind}},
+		}},
+		{"type:pr", &Query{
+			Filters: Filters{Kind: []common.Kind{common.PRKind}},
+		}},
+		{"kind:nonsense", nil},
 
 		{"author:rene", &Query{
 			Filters: Filters{Author: []string{"rene"}},
@@ -55,6 +78,43 @@ func TestParse(t *testing.T) {
 
 		{"no:label", &Query{
 			Filters: Filters{NoLabel: true},
+		}},
+
+		// Negated filters
+		{"-status:open", &Query{
+			Filters: Filters{NotStatus: []common.Status{common.OpenStatus}},
+		}},
+		{"!status:open", &Query{
+			Filters: Filters{NotStatus: []common.Status{common.OpenStatus}},
+		}},
+		{"-kind:pr", &Query{
+			Filters: Filters{NotKind: []common.Kind{common.PRKind}},
+		}},
+		{"-author:rene", &Query{
+			Filters: Filters{NotAuthor: []string{"rene"}},
+		}},
+		{"-label:bug", &Query{
+			Filters: Filters{NotLabel: []string{"bug"}},
+		}},
+
+		// is:archived
+		{"is:archived", &Query{
+			Filters: func() Filters {
+				v := true
+				return Filters{Archived: &v}
+			}(),
+		}},
+		{"-is:archived", &Query{
+			Filters: func() Filters {
+				v := false
+				return Filters{Archived: &v}
+			}(),
+		}},
+		{"!is:archived", &Query{
+			Filters: func() Filters {
+				v := false
+				return Filters{Archived: &v}
+			}(),
 		}},
 
 		{"sort:edit", &Query{

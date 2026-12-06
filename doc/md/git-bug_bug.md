@@ -53,6 +53,7 @@ git bug status:open --by creation "foo bar" baz
 * [git-bug bug deselect](git-bug_bug_deselect.md)	 - Clear the implicitly selected bug
 * [git-bug bug label](git-bug_bug_label.md)	 - Display labels of a bug
 * [git-bug bug new](git-bug_bug_new.md)	 - Create a new bug
+* [git-bug bug review](git-bug_bug_review.md)	 - List reviews on a pull-request
 * [git-bug bug rm](git-bug_bug_rm.md)	 - Remove an existing bug
 * [git-bug bug select](git-bug_bug_select.md)	 - Select a bug for implicit use in future commands
 * [git-bug bug show](git-bug_bug_show.md)	 - Display the details of a bug

@@ -3,12 +3,32 @@ type Bug implements Authored & Entity {
   id: ID!
   """The human version (truncated) identifier for this bug"""
   humanId: String!
+  """Distinguishes an issue from a pull-request."""
+  kind: BugKind!
   status: Status!
   title: String!
   labels: [Label!]!
   author: Identity!
   createdAt: Time!
   lastEdit: Time!
+
+  """For pull-requests, the base branch the PR targets. Null for issues."""
+  baseRef: String
+  """For pull-requests, the head branch the PR proposes to merge. Null for issues."""
+  headRef: String
+  """For pull-requests, the current tip of the head branch. Null for issues."""
+  headCommit: String
+  """For merged pull-requests, the merge commit hash. Null otherwise."""
+  mergeCommit: String
+  """For pull-requests, the list of reviews recorded against the PR."""
+  reviews: [Review!]!
+  """For bugs imported from an external tracker, the URL on that tracker
+  (e.g. https://github.com/OWNER/REPO/issues/123). Null for native bugs."""
+  originUrl: String
+
+  """Live GitHub state for open pull-requests (null for issues or when
+  the cache has not been populated yet by the background sync)."""
+  live: PrLive
 
   """The actors of the bug. Actors are Identity that have interacted with the bug."""
   actors(
@@ -35,6 +55,7 @@ type Bug implements Authored & Entity {
     last: Int
   ): IdentityConnection!
 
+  """The comments of the bug. They include the bug's creation comment."""
   comments(
     """Returns the elements in the list that come after the specified cursor."""
     after: String
@@ -46,6 +67,7 @@ type Bug implements Authored & Entity {
     last: Int
   ): BugCommentConnection!
 
+  """The timeline of changes on the bug."""
   timeline(
     """Returns the elements in the list that come after the specified cursor."""
     after: String
@@ -57,6 +79,7 @@ type Bug implements Authored & Entity {
     last: Int
   ): BugTimelineItemConnection!
 
+  """The raw operations on the bug."""
   operations(
     """Returns the elements in the list that come after the specified cursor."""
     after: String
@@ -71,19 +94,19 @@ type Bug implements Authored & Entity {
 
 """The connection type for Bug."""
 type BugConnection {
-  """A list of edges."""
-  edges: [BugEdge!]!
-  nodes: [Bug!]!
-  """Information to aid in pagination."""
-  pageInfo: PageInfo!
-  """Identifies the total count of items in the connection."""
-  totalCount: Int!
+    """A list of edges."""
+    edges: [BugEdge!]!
+    nodes: [Bug!]!
+    """Information to aid in pagination."""
+    pageInfo: PageInfo!
+    """Identifies the total count of items in the connection."""
+    totalCount: Int!
 }
 
 """An edge in a connection."""
 type BugEdge {
-  """A cursor for use in pagination."""
-  cursor: String!
-  """The item at the end of the edge."""
-  node: Bug!
+    """A cursor for use in pagination."""
+    cursor: String!
+    """The item at the end of the edge."""
+    node: Bug!
 }

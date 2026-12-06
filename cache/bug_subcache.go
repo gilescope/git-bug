@@ -3,7 +3,9 @@ package cache
 import (
 	"errors"
 	"sort"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/git-bug/git-bug/entities/bug"
 	"github.com/git-bug/git-bug/entities/common"
@@ -12,6 +14,15 @@ import (
 	"github.com/git-bug/git-bug/query"
 	"github.com/git-bug/git-bug/repository"
 )
+
+// isBleveSpecial reports whether r is a character with special meaning in
+// bleve's QueryStringQuery syntax (e.g. '[' ']' start range queries). Terms
+// containing such characters can't be faithfully matched via the full-text
+// index because the 'en' analyzer strips punctuation at index time.
+func isBleveSpecial(r rune) bool {
+	return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsSpace(r) &&
+		r != '-' && r != '_' && r != '\''
+}
 
 type RepoCacheBug struct {
 	*SubCache[*bug.Bug, *BugExcerpt, *BugCache]
@@ -120,10 +131,23 @@ func (c *RepoCacheBug) Query(q *query.Query) ([]entity.Id, error) {
 
 	matcher := compileMatcher(q.Filters)
 
+	// Terms containing bleve-special characters (e.g. "[security]") can't be
+	// matched faithfully via the full-text index: the 'en' analyzer strips
+	// punctuation at index time. Route them to TitleFilter (literal substring
+	// match) so "[security]" only matches titles that contain it verbatim.
+	var bleveTerms []string
+	for _, term := range q.Search {
+		if strings.IndexFunc(term, isBleveSpecial) >= 0 {
+			matcher.Title = append(matcher.Title, TitleFilter(term))
+		} else {
+			bleveTerms = append(bleveTerms, term)
+		}
+	}
+
 	var filtered []*BugExcerpt
 	var foundBySearch map[entity.Id]*BugExcerpt
 
-	if q.Search != nil {
+	if len(bleveTerms) > 0 {
 		foundBySearch = map[entity.Id]*BugExcerpt{}
 
 		index, err := c.repo.GetIndex("bugs")
@@ -131,7 +155,7 @@ func (c *RepoCacheBug) Query(q *query.Query) ([]entity.Id, error) {
 			return nil, err
 		}
 
-		res, err := index.Search(q.Search)
+		res, err := index.Search(bleveTerms)
 		if err != nil {
 			return nil, err
 		}
@@ -141,6 +165,7 @@ func (c *RepoCacheBug) Query(q *query.Query) ([]entity.Id, error) {
 			foundBySearch[id] = c.excerpts[id]
 		}
 	} else {
+		// No bleve terms: scan all bugs (literal title filters will narrow them down).
 		foundBySearch = c.excerpts
 	}
 
@@ -252,5 +277,30 @@ func (c *RepoCacheBug) NewRaw(author identity.Interface, unixTime int64, title s
 		return nil, nil, err
 	}
 
+	return cached, op, nil
+}
+
+// NewPR creates a new pull-request as the current user.
+func (c *RepoCacheBug) NewPR(title, message, baseRef, headRef, headCommit string, draft bool) (*BugCache, *bug.CreateOperation, error) {
+	author, err := c.getUserIdentity()
+	if err != nil {
+		return nil, nil, err
+	}
+	return c.NewPRRaw(author, time.Now().Unix(), title, message, baseRef, headRef, headCommit, draft, nil, nil)
+}
+
+// NewPRRaw creates a pull-request with explicit author, time, files and metadata.
+func (c *RepoCacheBug) NewPRRaw(author identity.Interface, unixTime int64, title, message, baseRef, headRef, headCommit string, draft bool, files []repository.Hash, metadata map[string]string) (*BugCache, *bug.CreateOperation, error) {
+	b, op, err := bug.CreatePR(author, unixTime, title, message, baseRef, headRef, headCommit, draft, files, metadata)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := b.Commit(c.repo); err != nil {
+		return nil, nil, err
+	}
+	cached, err := c.add(b)
+	if err != nil {
+		return nil, nil, err
+	}
 	return cached, op, nil
 }

@@ -241,6 +241,32 @@ func TestCache(t *testing.T) {
 	})
 }
 
+// TestBracketSearch verifies that a search term like [security] only matches
+// bugs whose title contains the literal string "[security]", not every bug
+// that merely mentions the word "security".
+func TestBracketSearch(t *testing.T) {
+	repo := repository.CreateGoGitTestRepo(t, false)
+	cache, err := NewRepoCacheNoEvents(repo)
+	require.NoError(t, err)
+	defer cache.Close()
+
+	iden, err := cache.Identities().New("Tester", "test@example.com")
+	require.NoError(t, err)
+	err = cache.SetUserIdentity(iden)
+	require.NoError(t, err)
+
+	_, _, err = cache.Bugs().New("[security] buffer overflow fix", "details")
+	require.NoError(t, err)
+	_, _, err = cache.Bugs().New("security improvements doc update", "details")
+	require.NoError(t, err)
+
+	q, err := query.Parse("[security]")
+	require.NoError(t, err)
+	res, err := cache.Bugs().Query(q)
+	require.NoError(t, err)
+	require.Len(t, res, 1, "[security] should match only the bug with brackets in the title")
+}
+
 func TestCachePushPull(t *testing.T) {
 	repoA, repoB, _ := repository.SetupGoGitReposAndRemote(t)
 

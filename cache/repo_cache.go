@@ -8,8 +8,11 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/git-bug/git-bug/entities/board"
 	"github.com/git-bug/git-bug/entities/bug"
 	"github.com/git-bug/git-bug/entities/identity"
+	"github.com/git-bug/git-bug/entities/metric"
+	"github.com/git-bug/git-bug/entities/release"
 	"github.com/git-bug/git-bug/entity"
 	"github.com/git-bug/git-bug/repository"
 	"github.com/git-bug/git-bug/util/multierr"
@@ -67,8 +70,11 @@ type RepoCache struct {
 	// resolvers for all known entities and excerpts
 	resolvers entity.Resolvers
 
+	boards     *RepoCacheBoard
 	bugs       *RepoCacheBug
 	identities *RepoCacheIdentity
+	metrics    *RepoCacheMetric
+	releases   *RepoCacheRelease
 
 	subcaches []cacheMgmt
 
@@ -99,11 +105,35 @@ func NewNamedRepoCache(r repository.ClockedRepo, name string) (*RepoCache, chan 
 	c.bugs = NewRepoCacheBug(r, c.getResolvers, c.GetUserIdentity)
 	c.subcaches = append(c.subcaches, c.bugs)
 
+	c.boards = NewRepoCacheBoard(r, c.getResolvers, c.GetUserIdentity)
+	c.subcaches = append(c.subcaches, c.boards)
+
+	c.metrics = NewRepoCacheMetric(r, c.getResolvers, c.GetUserIdentity)
+	c.subcaches = append(c.subcaches, c.metrics)
+
+	c.releases = NewRepoCacheRelease(r, c.getResolvers, c.GetUserIdentity)
+	c.subcaches = append(c.subcaches, c.releases)
+
 	c.resolvers = entity.Resolvers{
-		&IdentityCache{}:   entity.ResolverFunc[*IdentityCache](c.identities.Resolve),
-		&IdentityExcerpt{}: entity.ResolverFunc[*IdentityExcerpt](c.identities.ResolveExcerpt),
-		&BugCache{}:        entity.ResolverFunc[*BugCache](c.bugs.Resolve),
-		&BugExcerpt{}:      entity.ResolverFunc[*BugExcerpt](c.bugs.ResolveExcerpt),
+		identity.Interface(nil): entity.ResolverFunc[*IdentityCache](c.identities.Resolve),
+		&IdentityCache{}:        entity.ResolverFunc[*IdentityCache](c.identities.Resolve),
+		&IdentityExcerpt{}:      entity.ResolverFunc[*IdentityExcerpt](c.identities.ResolveExcerpt),
+		bug.ReadOnly(nil):       entity.ResolverFunc[*BugCache](c.bugs.Resolve),
+		&bug.Bug{}:              entity.ResolverFunc[*BugCache](c.bugs.Resolve),
+		&BugCache{}:             entity.ResolverFunc[*BugCache](c.bugs.Resolve),
+		&BugExcerpt{}:           entity.ResolverFunc[*BugExcerpt](c.bugs.ResolveExcerpt),
+		board.ReadOnly(nil):     entity.ResolverFunc[*BoardCache](c.boards.Resolve),
+		&board.Board{}:          entity.ResolverFunc[*BoardCache](c.boards.Resolve),
+		&BoardCache{}:           entity.ResolverFunc[*BoardCache](c.boards.Resolve),
+		&BoardExcerpt{}:         entity.ResolverFunc[*BoardExcerpt](c.boards.ResolveExcerpt),
+		metric.ReadOnly(nil):    entity.ResolverFunc[*MetricCache](c.metrics.Resolve),
+		&metric.Series{}:        entity.ResolverFunc[*MetricCache](c.metrics.Resolve),
+		&MetricCache{}:          entity.ResolverFunc[*MetricCache](c.metrics.Resolve),
+		&MetricExcerpt{}:        entity.ResolverFunc[*MetricExcerpt](c.metrics.ResolveExcerpt),
+		release.ReadOnly(nil):   entity.ResolverFunc[*ReleaseCache](c.releases.Resolve),
+		&release.Release{}:      entity.ResolverFunc[*ReleaseCache](c.releases.Resolve),
+		&ReleaseCache{}:         entity.ResolverFunc[*ReleaseCache](c.releases.Resolve),
+		&ReleaseExcerpt{}:       entity.ResolverFunc[*ReleaseExcerpt](c.releases.ResolveExcerpt),
 	}
 
 	// small buffer so that the functions below can emit an event without blocking
@@ -142,6 +172,11 @@ func NewRepoCacheNoEvents(r repository.ClockedRepo) (*RepoCache, error) {
 	return cache, nil
 }
 
+// Boards gives access to the Board entities
+func (c *RepoCache) Boards() *RepoCacheBoard {
+	return c.boards
+}
+
 // Bugs gives access to the Bug entities
 func (c *RepoCache) Bugs() *RepoCacheBug {
 	return c.bugs
@@ -150,6 +185,28 @@ func (c *RepoCache) Bugs() *RepoCacheBug {
 // Identities gives access to the Identity entities
 func (c *RepoCache) Identities() *RepoCacheIdentity {
 	return c.identities
+}
+
+// Metrics gives access to the Metric series entities
+func (c *RepoCache) Metrics() *RepoCacheMetric {
+	return c.metrics
+}
+
+// Releases gives access to the Release entities
+func (c *RepoCache) Releases() *RepoCacheRelease {
+	return c.releases
+}
+
+// IsArchived reports whether the upstream remote has marked this repository as
+// archived. The value is written by the GitHub bridge during import and stored
+// in git config under "git-bug.bridge.github.archived". Returns false when the
+// key is absent (bridge not configured, or not yet synced).
+func (c *RepoCache) IsArchived() bool {
+	v, err := c.repo.LocalConfig().ReadBool("git-bug.bridge.github.archived")
+	if err != nil {
+		return false
+	}
+	return v
 }
 
 func (c *RepoCache) getResolvers() entity.Resolvers {

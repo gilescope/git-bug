@@ -1,0 +1,34 @@
+.nh
+.TH "GIT-BUG" "1" "Apr 2019" "Generated from git-bug's source code" ""
+
+.SH NAME
+git-bug-metric-show - Show a metric series and its points
+
+
+.SH SYNOPSIS
+\fBgit-bug metric show ID [flags]\fP
+
+
+.SH DESCRIPTION
+Show a metric series and its points
+
+
+.SH OPTIONS
+\fB-f\fP, \fB--format\fP="default"
+	default | json | csv
+
+.PP
+\fB--since\fP=""
+	Only include points on/after RFC3339 or unix seconds
+
+.PP
+\fB--until\fP=""
+	Only include points strictly before RFC3339 or unix seconds
+
+.PP
+\fB-h\fP, \fB--help\fP[=false]
+	help for show
+
+
+.SH SEE ALSO
+\fBgit-bug-metric(1)\fP

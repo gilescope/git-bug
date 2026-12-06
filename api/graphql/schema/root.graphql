@@ -14,6 +14,11 @@ type Query {
       """Returns the last _n_ elements from the list."""
       last: Int
     ): RepositoryConnection!
+
+    """The GitHub login used by the first configured bridge credential.
+    Null when no GitHub bridge is configured. Use this to identify
+    "my PRs" and "review requested from me" without matching on display name."""
+    githubViewer: String
 }
 
 type Mutation # See each entity mutations
